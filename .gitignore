@@ -1,0 +1,46 @@
+# Ambiente
+.env
+.env.*
+!.env.example
+
+
+# Pythona
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+
+# Virtual env
+venv/
+.venv/
+
+
+# Docker
+docker-compose.override.yml
+
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+
+# OS
+.DS_Store
+Thumbs.db
+
+
+# Certificados corporativos (não versionar)
+*.crt
+*.pem
+*.key
+
+
+# Logs
+*.log
