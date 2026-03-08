@@ -13,3 +13,4 @@ requests
 pgvector
 python-multipart
 pypdf
+pymongo

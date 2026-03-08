@@ -30,6 +30,8 @@ import redis as redis_lib
 from services.llm_provider import get_llm, list_available_providers, detect_provider
 from db.database import get_lead, upsert_lead, save_message, get_conversation_history, list_collections, delete_collection
 from agents.graph import sales_graph
+from agents.graph_condix import condix_graph
+from services.session import get_or_create_session, handle_onboarding, get_welcome_message
 from rag.ingest import ingest_document
 from rag.query import search as rag_search, build_context
 
@@ -99,13 +101,16 @@ class ChatRequest(BaseModel):
     message: str
     phone: str
     session_id: str | None = None
-
-
+    user_id: str | None = None
+    condominio_id: str | None = None
+    mode: str | None = "condix"
 
 
 class ChatResponse(BaseModel):
     reply: str
-    stage: str
+    stage: str | None = None
+    intent: str | None = None
+    tier: str | None = None
     provider: str
 
 
@@ -137,7 +142,7 @@ def debounce_check(phone: str) -> bool:
 
 
 async def process_message(phone: str, message: str) -> dict:
-    """Processa mensagem pelo grafo DEF."""
+    """Processa mensagem pelo grafo DEF (funil de vendas legado)."""
     lead = get_lead(phone)
     if not lead:
         lead = upsert_lead(phone)
@@ -167,6 +172,51 @@ async def process_message(phone: str, message: str) -> dict:
     return {"reply": reply, "stage": stage}
 
 
+async def process_condix_message(phone: str, message: str, session: dict) -> dict:
+    """Processa mensagem pelo grafo Condix (agentes do condomínio)."""
+    thread_id = f"condix:{phone}"
+
+    result = await condix_graph.ainvoke(
+        {
+            "messages": [("human", message)],
+            "phone": phone,
+            "session": session,
+            "intent": "",
+            "agent_response": "",
+        },
+        config={"configurable": {"thread_id": thread_id}},
+    )
+
+    last_msg = result["messages"][-1]
+    reply = last_msg.content if hasattr(last_msg, "content") else str(last_msg)
+    intent = result.get("intent", "geral")
+
+    return {"reply": reply, "intent": intent}
+
+
+
+
+# ── Helpers ───────────────────────────────────────────────────────────
+
+
+def _send_whatsapp(phone: str, text: str):
+    """Envia mensagem via Evolution API."""
+    evo_url = os.getenv("EVOLUTION_API_URL", "").rstrip("/")
+    evo_instance = os.getenv("EVOLUTION_INSTANCE", "default")
+    evo_api_key = os.getenv("EVOLUTION_API_KEY", "")
+    if not evo_url:
+        return
+    import requests
+    try:
+        requests.post(
+            f"{evo_url}/message/sendText/{evo_instance}",
+            json={"number": phone, "text": text},
+            headers={"apikey": evo_api_key} if evo_api_key else {},
+            timeout=10,
+        )
+        logger.info("Mensagem enviada para %s", phone)
+    except Exception as e:
+        logger.error("Erro ao enviar via Evolution: %s", e)
 
 
 # ── Endpoints ────────────────────────────────────────────────────────
@@ -185,11 +235,34 @@ async def health():
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
-    """Endpoint direto para testes (sem WhatsApp)."""
-    result = await process_message(req.phone, req.message)
+    """Endpoint de chat. mode='condix' (padrão) usa agentes do condomínio, mode='sales' usa funil DEF."""
+    if req.mode == "sales":
+        result = await process_message(req.phone, req.message)
+        return ChatResponse(
+            reply=result["reply"],
+            stage=result["stage"],
+            provider=detect_provider() or "none",
+        )
+
+    r = get_redis()
+    session = get_or_create_session(req.phone, r)
+
+    if session["tier"] != "morador":
+        onboarding_reply = handle_onboarding(req.phone, req.message, session, r)
+        if onboarding_reply:
+            session = get_or_create_session(req.phone, r)
+            return ChatResponse(
+                reply=onboarding_reply,
+                tier=session["tier"],
+                provider=detect_provider() or "none",
+            )
+
+    session = get_or_create_session(req.phone, r)
+    result = await process_condix_message(req.phone, req.message, session)
     return ChatResponse(
         reply=result["reply"],
-        stage=result["stage"],
+        intent=result.get("intent"),
+        tier="morador",
         provider=detect_provider() or "none",
     )
 
@@ -234,30 +307,20 @@ async def webhook_evolution(request: Request):
     if not debounce_check(phone):
         return {"status": "debounced"}
 
+    r = get_redis()
+    session = get_or_create_session(phone, r)
 
-    result = await process_message(phone, text)
+    if session["tier"] != "morador":
+        onboarding_reply = handle_onboarding(phone, text, session, r)
+        if onboarding_reply:
+            _send_whatsapp(phone, onboarding_reply)
+            return {"status": "onboarding", "tier": session["tier"]}
 
+    session = get_or_create_session(phone, r)
+    result = await process_condix_message(phone, text, session)
+    _send_whatsapp(phone, result["reply"])
 
-    evo_url = os.getenv("EVOLUTION_API_URL", "").rstrip("/")
-    evo_instance = os.getenv("EVOLUTION_INSTANCE", "default")
-    evo_api_key = os.getenv("EVOLUTION_API_KEY", "")
-
-
-    if evo_url:
-        import requests
-        try:
-            requests.post(
-                f"{evo_url}/message/sendText/{evo_instance}",
-                json={"number": phone, "text": result["reply"]},
-                headers={"apikey": evo_api_key} if evo_api_key else {},
-                timeout=10,
-            )
-            logger.info("Resposta enviada para %s [stage=%s]", phone, result["stage"])
-        except Exception as e:
-            logger.error("Erro ao enviar via Evolution: %s", e)
-
-
-    return {"status": "ok", "stage": result["stage"]}
+    return {"status": "ok", "intent": result.get("intent", "geral")}
 
 
 
@@ -269,27 +332,8 @@ async def human_override(req: HumanOverrideRequest):
     if not lead:
         raise HTTPException(status_code=404, detail="Lead não encontrado")
 
-
     upsert_lead(req.phone, human_override=False)
-
-
-    evo_url = os.getenv("EVOLUTION_API_URL", "").rstrip("/")
-    evo_instance = os.getenv("EVOLUTION_INSTANCE", "default")
-    evo_api_key = os.getenv("EVOLUTION_API_KEY", "")
-
-
-    if evo_url:
-        import requests
-        try:
-            requests.post(
-                f"{evo_url}/message/sendText/{evo_instance}",
-                json={"number": req.phone, "text": req.message},
-                headers={"apikey": evo_api_key} if evo_api_key else {},
-                timeout=10,
-            )
-        except Exception as e:
-            logger.error("Erro ao enviar override: %s", e)
-
+    _send_whatsapp(req.phone, req.message)
 
     return {"status": "sent", "phone": req.phone}
 

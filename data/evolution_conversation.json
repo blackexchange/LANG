@@ -1,0 +1,153 @@
+[
+    {
+      "headers": {
+        "host": "primary-production-5367c.up.railway.app",
+        "user-agent": "axios/1.13.2",
+        "content-length": "1704",
+        "accept": "application/json, text/plain, */*",
+        "accept-encoding": "gzip",
+        "backend_is_origin": "1",
+        "cdn-loop": "Fastly",
+        "content-type": "application/json",
+        "fastly-client-ip": "52.53.54.67",
+        "fastly-orig-accept-encoding": "gzip, compress, deflate, br",
+        "fastly-ssl": "1",
+        "x-edge-region": "US-West",
+        "x-forwarded-for": "52.53.54.67, 157.52.96.69",
+        "x-forwarded-host": "primary-production-5367c.up.railway.app",
+        "x-forwarded-proto": "https",
+        "x-forwarded-server": "cache-sjc10069-SJC",
+        "x-railway-edge": "railway/us-east4-eqdc4a",
+        "x-railway-request-id": "wyXwvVNJTByoJ_sgCx5-qw",
+        "x-real-ip": "157.52.96.69",
+        "x-request-start": "1772413670803",
+        "x-timer": "S1772413671.773195,VS0",
+        "x-varnish": "475121441"
+      },
+      "params": {},
+      "query": {},
+      "body": {
+        "event": "messages.upsert",
+        "instance": "MLI",
+        "data": {
+          "key": {
+            "remoteJid": "557187158083@s.whatsapp.net",
+            "remoteJidAlt": "557187158083@s.whatsapp.net",
+            "fromMe": false,
+            "id": "3EB0F58E73E3972872CC51",
+            "participant": "",
+            "addressingMode": "lid"
+          },
+          "pushName": "ℝodney ℕ - סאל",
+          "status": "DELIVERY_ACK",
+          "message": {
+            "messageContextInfo": {
+              "threadId": [],
+              "deviceListMetadata": {
+                "senderKeyIndexes": [],
+                "recipientKeyIndexes": [],
+                "senderKeyHash": {
+                  "0": 33,
+                  "1": 85,
+                  "2": 169,
+                  "3": 152,
+                  "4": 177,
+                  "5": 60,
+                  "6": 179,
+                  "7": 255,
+                  "8": 46,
+                  "9": 29
+                },
+                "senderTimestamp": {
+                  "low": 1772192730,
+                  "high": 0,
+                  "unsigned": true
+                },
+                "senderAccountType": 0,
+                "receiverAccountType": 0,
+                "recipientKeyHash": {
+                  "0": 57,
+                  "1": 92,
+                  "2": 5,
+                  "3": 88,
+                  "4": 76,
+                  "5": 27,
+                  "6": 56,
+                  "7": 142,
+                  "8": 146,
+                  "9": 185
+                },
+                "recipientTimestamp": {
+                  "low": 1771937087,
+                  "high": 0,
+                  "unsigned": true
+                }
+              },
+              "deviceListMetadataVersion": 2,
+              "messageSecret": {
+                "0": 233,
+                "1": 175,
+                "2": 63,
+                "3": 246,
+                "4": 217,
+                "5": 98,
+                "6": 5,
+                "7": 54,
+                "8": 2,
+                "9": 159,
+                "10": 247,
+                "11": 209,
+                "12": 139,
+                "13": 106,
+                "14": 127,
+                "15": 32,
+                "16": 94,
+                "17": 108,
+                "18": 156,
+                "19": 15,
+                "20": 19,
+                "21": 0,
+                "22": 69,
+                "23": 38,
+                "24": 148,
+                "25": 243,
+                "26": 7,
+                "27": 112,
+                "28": 52,
+                "29": 16,
+                "30": 40,
+                "31": 35
+              }
+            },
+            "conversation": "quero comprar um imovel"
+          },
+          "contextInfo": {
+            "mentionedJid": [],
+            "groupMentions": [],
+            "statusAttributions": [],
+            "ephemeralSettingTimestamp": {
+              "low": 1772240474,
+              "high": 0,
+              "unsigned": false
+            },
+            "disappearingMode": {
+              "initiator": 0,
+              "trigger": 1,
+              "initiatedByMe": false
+            }
+          },
+          "messageType": "conversation",
+          "messageTimestamp": 1772413670,
+          "instanceId": "f6912b18-8d10-4635-b2bc-b742ad18182f",
+          "source": "web"
+        },
+        "destination": "https://primary-production-5367c.up.railway.app/webhook/mli_lead",
+        "date_time": "2026-03-01T22:07:50.736Z",
+        "sender": "557193643159@s.whatsapp.net",
+        "server_url": "http://localhost:8080",
+        "apikey": "2F7C00B58BC4-4718-BD19-B43B62C67A65"
+      },
+      "webhookUrl": "https://primary-production-5367c.up.railway.app/webhook/mli_lead",
+      "executionMode": "production"
+    }
+  ]
