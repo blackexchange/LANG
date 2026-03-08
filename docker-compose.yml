@@ -1,0 +1,92 @@
+services:
+  app:
+    build: .
+    container_name: agent_python_core
+    restart: always
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - LLM_MODEL=${LLM_MODEL}
+      - LLM_TEMPERATURE=${LLM_TEMPERATURE:-0.7}
+      - LLM_MAX_TOKENS=${LLM_MAX_TOKENS:-2048}
+      - LLM_TOP_P=${LLM_TOP_P:-1.0}
+      - LLM_FREQUENCY_PENALTY=${LLM_FREQUENCY_PENALTY:-0.0}
+      - LLM_PRESENCE_PENALTY=${LLM_PRESENCE_PENALTY:-0.0}
+      - LLM_TIMEOUT=${LLM_TIMEOUT:-60}
+      - HITL_CONFIDENCE_THRESHOLD=${HITL_CONFIDENCE_THRESHOLD:-0.6}
+      - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-senha_segura}@db:5432/${DB_NAME:-automacao_ia}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_SERVICE_KEY}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - DEBOUNCE_SECONDS=${DEBOUNCE_SECONDS:-3}
+      - EVOLUTION_API_URL=${EVOLUTION_API_URL}
+      - EVOLUTION_INSTANCE=${EVOLUTION_INSTANCE:-default}
+      - EVOLUTION_API_KEY=${EVOLUTION_API_KEY}
+    depends_on:
+      - db
+      - redis
+    networks:
+      - agent-network
+
+
+  worker:
+    build: .
+    container_name: agent_follow_up_worker
+    restart: always
+    command: ["python", "worker.py"]
+    volumes:
+      - .:/app
+    environment:
+      - DATABASE_URL=postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-senha_segura}@db:5432/${DB_NAME:-automacao_ia}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_KEY=${SUPABASE_SERVICE_KEY}
+      - EVOLUTION_API_URL=${EVOLUTION_API_URL}
+      - EVOLUTION_INSTANCE=${EVOLUTION_INSTANCE:-default}
+      - EVOLUTION_API_KEY=${EVOLUTION_API_KEY}
+      - WORKER_POLL_INTERVAL=${WORKER_POLL_INTERVAL:-60}
+    depends_on:
+      - db
+    networks:
+      - agent-network
+
+
+  redis:
+    image: redis:7-alpine
+    container_name: agent_memory_cache
+    restart: always
+    ports:
+      - "6379:6379"
+    networks:
+      - agent-network
+
+
+  db:
+    image: pgvector/pgvector:pg15
+    container_name: agent_database
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-senha_segura}
+      POSTGRES_DB: ${DB_NAME:-automacao_ia}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - agent-network
+
+
+networks:
+  agent-network:
+    driver: bridge
+
+
+volumes:
+  postgres_data:

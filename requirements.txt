@@ -1,0 +1,15 @@
+langchain
+langgraph
+langchain-openai
+langchain-google-genai
+langchain-groq
+supabase
+psycopg2-binary
+redis
+fastapi
+uvicorn
+python-dotenv
+requests
+pgvector
+python-multipart
+pypdf

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agente de Vendas IA</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .container {
+            text-align: center;
+            max-width: 480px;
+            padding: 2rem;
+        }
+        .status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: #1e293b;
+            padding: 8px 16px;
+            border-radius: 24px;
+            font-size: 0.85rem;
+            color: #94a3b8;
+            margin-bottom: 2rem;
+        }
+        .status .dot {
+            width: 8px;
+            height: 8px;
+            background: #22c55e;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        h1 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.75rem;
+            background: linear-gradient(135deg, #60a5fa, #a78bfa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        p {
+            color: #94a3b8;
+            line-height: 1.6;
+            margin-bottom: 1.5rem;
+        }
+        .endpoints {
+            text-align: left;
+            background: #1e293b;
+            border-radius: 12px;
+            padding: 1.25rem;
+            font-size: 0.85rem;
+        }
+        .endpoints h3 {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #64748b;
+            margin-bottom: 0.75rem;
+        }
+        .endpoint {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 0;
+            color: #cbd5e1;
+        }
+        .method {
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 2px 6px;
+            border-radius: 4px;
+            min-width: 40px;
+            text-align: center;
+        }
+        .get { background: #164e63; color: #22d3ee; }
+        .post { background: #422006; color: #fb923c; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="status"><span class="dot"></span> Sistema ativo</div>
+        <h1>Agente de Vendas IA</h1>
+        <p>Sistema de automacao de vendas via WhatsApp com agentes DEF (Descoberta, Encantamento, Fechamento).</p>
+        <div class="endpoints">
+            <h3>Endpoints</h3>
+            <div class="endpoint"><span class="method get">GET</span> /health</div>
+            <div class="endpoint"><span class="method post">POST</span> /chat</div>
+            <div class="endpoint"><span class="method post">POST</span> /webhook/evolution</div>
+            <div class="endpoint"><span class="method post">POST</span> /rag/ingest</div>
+            <div class="endpoint"><span class="method get">GET</span> /rag/collections</div>
+            <div class="endpoint"><span class="method post">POST</span> /rag/search</div>
+        </div>
+    </div>
+</body>
+</html>
