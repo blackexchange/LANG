@@ -27,11 +27,11 @@ from pydantic import BaseModel
 
 
 import redis as redis_lib
-from llm_provider import get_llm, list_available_providers, detect_provider
-from database import get_lead, upsert_lead, save_message, get_conversation_history, list_collections, delete_collection
-from graph import sales_graph
-from rag_ingest import ingest_document
-from rag_query import search as rag_search, build_context
+from services.llm_provider import get_llm, list_available_providers, detect_provider
+from db.database import get_lead, upsert_lead, save_message, get_conversation_history, list_collections, delete_collection
+from agents.graph import sales_graph
+from rag.ingest import ingest_document
+from rag.query import search as rag_search, build_context
 
 
 # ── Redis (debounce + fila) ──────────────────────────────────────────

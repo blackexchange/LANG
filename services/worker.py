@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 import requests
-from database import get_pending_follow_ups, mark_follow_up_sent, get_lead
+from db.database import get_pending_follow_ups, mark_follow_up_sent, get_lead
 
 
 POLL_INTERVAL = int(os.getenv("WORKER_POLL_INTERVAL", "60"))

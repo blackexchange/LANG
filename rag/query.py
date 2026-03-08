@@ -39,7 +39,7 @@ def search(
     Gera embedding da query e busca documentos similares.
     Retorna lista de resultados com content, metadata e similarity.
     """
-    from database import search_similar
+    from db.database import search_similar
 
 
     query_embedding = embed_query(query)

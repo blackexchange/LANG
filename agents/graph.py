@@ -26,8 +26,8 @@ from langgraph.prebuilt import ToolNode
 from langgraph.checkpoint.memory import MemorySaver
 
 
-from llm_provider import get_llm
-from database import (
+from services.llm_provider import get_llm
+from db.database import (
     upsert_lead, get_lead, update_lead_stage,
     save_message, get_conversation_history,
     schedule_follow_up as db_schedule_follow_up,

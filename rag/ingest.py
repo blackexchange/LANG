@@ -226,7 +226,7 @@ def ingest_document(
 
     Retorna resumo com quantidade de chunks criados.
     """
-    from database import store_document
+    from db.database import store_document
 
 
     if filename.lower().endswith(".pdf"):

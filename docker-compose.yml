@@ -39,7 +39,7 @@ services:
     build: .
     container_name: agent_follow_up_worker
     restart: always
-    command: ["python", "worker.py"]
+    command: ["python", "-m", "services.worker"]
     volumes:
       - .:/app
     environment:
@@ -78,7 +78,7 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
     networks:
       - agent-network
 
