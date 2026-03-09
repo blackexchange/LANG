@@ -150,6 +150,8 @@ def _build_session_context(session: dict) -> str:
         parts.append(f"condominio_id: {session['condominio_id']}")
     if session.get("unidade"):
         parts.append(f"unidade: {session['unidade']}")
+    if session.get("rag_collection"):
+        parts.append(f"rag_collection: {session['rag_collection']}")
     if not parts:
         return ""
     return "[IDs do sistema] " + " | ".join(parts)

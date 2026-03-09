@@ -185,6 +185,8 @@
     <div class="phone-bar">
         <label>Telefone:</label>
         <input type="text" id="phoneInput" value="557187158083" placeholder="5571999999999">
+        <label>Instancia:</label>
+        <input type="text" id="instanceInput" value="" placeholder="palazzo (opcional)">
         <button class="btn-clear" onclick="clearChat()">Limpar chat</button>
         <button class="btn-clear" onclick="clearCache()">Limpar cache</button>
     </div>
@@ -249,10 +251,14 @@
 
             const start = Date.now();
             try {
+                const instance = document.getElementById('instanceInput').value.trim();
+                const payload = { phone, message: text };
+                if (instance) payload.instance = instance;
+
                 const res = await fetch('/chat', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ phone, message: text })
+                    body: JSON.stringify(payload)
                 });
                 const data = await res.json();
                 const elapsed = ((Date.now() - start) / 1000).toFixed(1);

@@ -13,6 +13,7 @@ from services.core import (
 )
 from services.llm_provider import detect_provider
 from services.session import get_or_create_session, handle_onboarding
+from services.tenant import get_tenant_by_instance, get_tenant_by_condominio_id
 from db.database import get_lead, upsert_lead
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,7 @@ class ChatRequest(BaseModel):
     session_id: str | None = None
     user_id: str | None = None
     condominio_id: str | None = None
+    instance: str | None = None
     mode: str | None = "condix"
 
 
@@ -40,11 +42,12 @@ class ChatResponse(BaseModel):
 class HumanOverrideRequest(BaseModel):
     phone: str
     message: str
+    instance: str | None = None
 
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
-    """Endpoint de chat. mode='condix' (padrão) usa agentes do condomínio, mode='sales' usa funil DEF."""
+    """Endpoint de chat. mode='condix' (padrao) usa agentes do condominio, mode='sales' usa funil DEF."""
     if req.mode == "sales":
         result = await process_message(req.phone, req.message)
         return ChatResponse(
@@ -54,19 +57,27 @@ async def chat(req: ChatRequest):
         )
 
     r = get_redis()
-    session = get_or_create_session(req.phone, r)
+
+    tenant = None
+    if req.instance:
+        tenant = get_tenant_by_instance(req.instance, r)
+    elif req.condominio_id:
+        tenant = get_tenant_by_condominio_id(req.condominio_id, r)
+
+    session = get_or_create_session(req.phone, r, tenant)
+    instance = session.get("instance") or (tenant or {}).get("instance")
 
     if session["tier"] != "morador":
         onboarding_reply = handle_onboarding(req.phone, req.message, session, r)
         if onboarding_reply:
-            session = get_or_create_session(req.phone, r)
+            session = get_or_create_session(req.phone, r, tenant)
             return ChatResponse(
                 reply=onboarding_reply,
                 tier=session["tier"],
                 provider=detect_provider() or "none",
             )
 
-    session = get_or_create_session(req.phone, r)
+    session = get_or_create_session(req.phone, r, tenant)
     result = await process_condix_message(req.phone, req.message, session)
     return ChatResponse(
         reply=result["reply"],
@@ -105,18 +116,25 @@ async def webhook_evolution(request: Request):
     if not debounce_check(phone):
         return {"status": "debounced"}
 
+    instance = body.get("instance", "") or data.get("instance", "")
     r = get_redis()
-    session = get_or_create_session(phone, r)
+
+    tenant = get_tenant_by_instance(instance, r) if instance else None
+    if not tenant:
+        logger.warning("Webhook sem tenant valido: instance=%s", instance)
+
+    session = get_or_create_session(phone, r, tenant)
+    evo_instance = session.get("instance") or (tenant or {}).get("instance")
 
     if session["tier"] != "morador":
         onboarding_reply = handle_onboarding(phone, text, session, r)
         if onboarding_reply:
-            send_whatsapp(phone, onboarding_reply)
+            send_whatsapp(phone, onboarding_reply, evo_instance)
             return {"status": "onboarding", "tier": session["tier"]}
 
-    session = get_or_create_session(phone, r)
+    session = get_or_create_session(phone, r, tenant)
     result = await process_condix_message(phone, text, session)
-    send_whatsapp(phone, result["reply"])
+    send_whatsapp(phone, result["reply"], evo_instance)
 
     return {"status": "ok", "intent": result.get("intent", "geral")}
 
@@ -129,14 +147,14 @@ async def human_override(req: HumanOverrideRequest):
         raise HTTPException(status_code=404, detail="Lead não encontrado")
 
     upsert_lead(req.phone, human_override=False)
-    send_whatsapp(req.phone, req.message)
+    send_whatsapp(req.phone, req.message, req.instance)
 
     return {"status": "sent", "phone": req.phone}
 
 
 @router.delete("/session/{phone}")
 async def clear_session(phone: str):
-    """Remove a sessão do Redis para o telefone informado."""
+    """Remove a sessao do Redis para o telefone informado."""
     r = get_redis()
     key = f"session:{phone}"
     deleted = r.delete(key)

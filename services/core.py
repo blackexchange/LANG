@@ -87,10 +87,10 @@ async def process_condix_message(phone: str, message: str, session: dict) -> dic
     return {"reply": reply, "intent": intent}
 
 
-def send_whatsapp(phone: str, text: str):
-    """Envia mensagem via Evolution API."""
+def send_whatsapp(phone: str, text: str, instance: str | None = None):
+    """Envia mensagem via Evolution API. Usa instance do tenant ou fallback do .env."""
     evo_url = os.getenv("EVOLUTION_API_URL", "").rstrip("/")
-    evo_instance = os.getenv("EVOLUTION_INSTANCE", "default")
+    evo_instance = instance or os.getenv("EVOLUTION_INSTANCE", "default")
     evo_api_key = os.getenv("EVOLUTION_API_KEY", "")
     if not evo_url:
         return
@@ -102,6 +102,6 @@ def send_whatsapp(phone: str, text: str):
             headers={"apikey": evo_api_key} if evo_api_key else {},
             timeout=10,
         )
-        logger.info("Mensagem enviada para %s", phone)
+        logger.info("Mensagem enviada para %s via %s", phone, evo_instance)
     except Exception as e:
         logger.error("Erro ao enviar via Evolution: %s", e)

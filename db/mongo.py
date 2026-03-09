@@ -108,6 +108,21 @@ def link_whatsapp(user_id: str, phone: str) -> bool:
         return False
 
 
+def find_condominio_by_instance(instance: str) -> dict | None:
+    """Busca condominio pelo nome da instancia Evolution API."""
+    db = get_db()
+    if not instance:
+        return None
+    condo = db.condominios.find_one({"instance": instance})
+    if condo:
+        condo["_id"] = str(condo["_id"])
+        for key, val in condo.items():
+            if isinstance(val, ObjectId):
+                condo[key] = str(val)
+        logger.info("Condominio encontrado por instancia %s: %s", instance, condo.get("nome", "N/A"))
+    return condo
+
+
 def get_condominio(condominio_id: str) -> dict | None:
     """Busca dados do condominio pelo ID."""
     db = get_db()

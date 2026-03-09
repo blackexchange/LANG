@@ -76,11 +76,15 @@ def _set_session(phone: str, data: dict, r: redis_lib.Redis):
     r.setex(_session_key(phone), ttl, json.dumps(data, default=str))
 
 
-def _new_session(tier: str = "novo") -> dict:
+def _new_session(tier: str = "novo", tenant: dict | None = None) -> dict:
+    t = tenant or {}
     return {
         "tier": tier,
         "user_id": None,
-        "condominio_id": None,
+        "condominio_id": t.get("condominio_id"),
+        "condominio_nome": t.get("nome"),
+        "instance": t.get("instance"),
+        "rag_collection": t.get("rag_collection"),
         "unidade": None,
         "nome": None,
         "onboarding_stage": "welcome",
@@ -89,33 +93,43 @@ def _new_session(tier: str = "novo") -> dict:
     }
 
 
-def get_or_create_session(phone: str, r: redis_lib.Redis) -> dict:
+def get_or_create_session(phone: str, r: redis_lib.Redis, tenant: dict | None = None) -> dict:
     """
     Busca sessao no Redis. Se nao existe, consulta MongoDB e cria.
-    Retorna dict com tier e dados do morador (se aplicavel).
+    tenant (opcional) fornece condominio_id, nome, instance e rag_collection.
     """
     session = _get_session_data(phone, r)
     if session:
+        if tenant and not session.get("condominio_id"):
+            session["condominio_id"] = tenant.get("condominio_id")
+            session["condominio_nome"] = tenant.get("nome")
+            session["instance"] = tenant.get("instance")
+            session["rag_collection"] = tenant.get("rag_collection")
+            _set_session(phone, session, r)
         return session
 
     user = find_user_by_phone(phone)
     if user:
-        session = _build_morador_session(user)
+        session = _build_morador_session(user, tenant)
         _set_session(phone, session, r)
         logger.info("Sessao criada (morador): phone=%s user=%s", phone, user.get("nome"))
         return session
 
-    session = _new_session("novo")
+    session = _new_session("novo", tenant)
     _set_session(phone, session, r)
     logger.info("Sessao criada (novo): phone=%s", phone)
     return session
 
 
-def _build_morador_session(user: dict) -> dict:
+def _build_morador_session(user: dict, tenant: dict | None = None) -> dict:
+    t = tenant or {}
     return {
         "tier": "morador",
         "user_id": user.get("_id"),
-        "condominio_id": str(user.get("condominio", "")),
+        "condominio_id": t.get("condominio_id") or str(user.get("condominio", "")),
+        "condominio_nome": t.get("nome"),
+        "instance": t.get("instance"),
+        "rag_collection": t.get("rag_collection"),
         "unidade": user.get("unidade"),
         "nome": user.get("nome") or user.get("name"),
         "onboarding_stage": "done",
@@ -155,11 +169,18 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
             return "Por favor, informe os últimos 4 dígitos do seu CPF (apenas números)."
 
         unidade = session.get("unidade", "")
-        user = validate_onboarding(unidade, cpf_last4)
+        condominio_id = session.get("condominio_id")
+        user = validate_onboarding(unidade, cpf_last4, condominio_id)
 
         if user:
             link_whatsapp(user["_id"], phone)
-            session = _build_morador_session(user)
+            tenant_from_session = {
+                "condominio_id": session.get("condominio_id"),
+                "nome": session.get("condominio_nome"),
+                "instance": session.get("instance"),
+                "rag_collection": session.get("rag_collection"),
+            }
+            session = _build_morador_session(user, tenant_from_session)
             _set_session(phone, session, r)
             return ONBOARDING_MESSAGES["success"].format(
                 nome=user.get("nome") or user.get("name") or "Morador",
@@ -186,9 +207,9 @@ def get_welcome_message(session: dict) -> str:
     return ONBOARDING_MESSAGES["welcome"]
 
 
-def promote_to_morador(phone: str, user: dict, r: redis_lib.Redis) -> dict:
+def promote_to_morador(phone: str, user: dict, r: redis_lib.Redis, tenant: dict | None = None) -> dict:
     """Promove sessao para Tier 3 com dados do morador."""
-    session = _build_morador_session(user)
+    session = _build_morador_session(user, tenant)
     _set_session(phone, session, r)
     logger.info("Sessao promovida para morador: phone=%s user=%s", phone, user.get("nome"))
     return session
