@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 import redis as redis_lib
 
-from db.mongo import find_user_by_phone, validate_onboarding, link_whatsapp
+from db.mongo import find_user_by_phone, validate_onboarding, link_whatsapp, validate_cpf, create_precadastro
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,33 @@ ONBOARDING_MESSAGES = {
     "welcome_back": (
         "Olá novamente! Você ainda não está vinculado ao sistema.\n"
         "Vamos tentar de novo? Qual o número da sua unidade?"
+    ),
+    "ask_precadastro": (
+        "Não encontrei seu cadastro com esses dados. 😕\n\n"
+        "Deseja fazer um pré-cadastro para que a administração aprove seu acesso?\n"
+        "Responda *sim* ou *não*."
+    ),
+    "ask_nome": (
+        "Ótimo! Para o pré-cadastro, me informe seu *nome completo*."
+    ),
+    "ask_cpf_full": (
+        "Agora informe seu *CPF completo* (11 dígitos)."
+    ),
+    "precadastro_success": (
+        "Pré-cadastro realizado com sucesso! ✅\n\n"
+        "📋 *{nome}*\n"
+        "🏠 Unidade: {unidade}\n\n"
+        "Aguarde a aprovação da administração do condomínio. "
+        "Você será notificado assim que seu acesso for liberado."
+    ),
+    "precadastro_cancel": (
+        "Tudo bem! Se precisar, você pode tentar novamente a qualquer momento."
+    ),
+    "cpf_invalid": (
+        "CPF inválido. Por favor, informe um CPF válido com 11 dígitos."
+    ),
+    "ask_email": (
+        "Agora informe seu *e-mail* para contato."
     ),
 }
 
@@ -109,11 +136,14 @@ def get_or_create_session(phone: str, r: redis_lib.Redis, tenant: dict | None = 
         return session
 
     user = find_user_by_phone(phone)
-    if user:
+    if user and user.get("ativo") is not False:
         session = _build_morador_session(user, tenant)
         _set_session(phone, session, r)
         logger.info("Sessao criada (morador): phone=%s user=%s", phone, user.get("nome"))
         return session
+
+    if user and user.get("ativo") is False:
+        logger.info("Sessao: phone=%s tem pre-cadastro pendente (ativo=false)", phone)
 
     session = _new_session("novo", tenant)
     _set_session(phone, session, r)
@@ -173,6 +203,12 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
         user = validate_onboarding(unidade, cpf_last4, condominio_id)
 
         if user:
+            if user.get("ativo") is False:
+                return (
+                    "Seu pré-cadastro já foi realizado e está aguardando aprovação da administração. 🕐\n"
+                    "Você será notificado quando seu acesso for liberado."
+                )
+
             link_whatsapp(user["_id"], phone)
             tenant_from_session = {
                 "condominio_id": session.get("condominio_id"),
@@ -187,11 +223,66 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
                 unidade=unidade,
             )
         else:
-            session["tier"] = "visitante"
-            session["onboarding_stage"] = "welcome"
+            session["onboarding_stage"] = "ask_precadastro"
             session["onboarding_attempts"] = session.get("onboarding_attempts", 0) + 1
             _set_session(phone, session, r)
-            return ONBOARDING_MESSAGES["fail"]
+            return ONBOARDING_MESSAGES["ask_precadastro"]
+
+    if stage == "ask_precadastro":
+        if text.lower() in ("sim", "s", "yes", "quero"):
+            session["onboarding_stage"] = "waiting_nome"
+            _set_session(phone, session, r)
+            return ONBOARDING_MESSAGES["ask_nome"]
+        else:
+            session["tier"] = "visitante"
+            session["onboarding_stage"] = "welcome"
+            _set_session(phone, session, r)
+            return ONBOARDING_MESSAGES["precadastro_cancel"]
+
+    if stage == "waiting_nome":
+        if len(text) < 3 or len(text.split()) < 2:
+            return "Por favor, informe seu *nome completo* (nome e sobrenome)."
+        session["nome_precadastro"] = text
+        session["onboarding_stage"] = "waiting_cpf_full"
+        _set_session(phone, session, r)
+        return ONBOARDING_MESSAGES["ask_cpf_full"]
+
+    if stage == "waiting_cpf_full":
+        cpf_raw = text.replace(".", "").replace("-", "").replace(" ", "")
+        if not validate_cpf(cpf_raw):
+            return ONBOARDING_MESSAGES["cpf_invalid"]
+
+        session["cpf_precadastro"] = cpf_raw
+        session["onboarding_stage"] = "waiting_email"
+        _set_session(phone, session, r)
+        return ONBOARDING_MESSAGES["ask_email"]
+
+    if stage == "waiting_email":
+        import re as _re
+        if not _re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", text):
+            return "E-mail inválido. Por favor, informe um e-mail válido."
+
+        nome = session.get("nome_precadastro", "")
+        unidade = session.get("unidade", "")
+        condominio_id = session.get("condominio_id")
+        cpf_raw = session.get("cpf_precadastro", "")
+
+        create_precadastro(
+            nome=nome,
+            cpf=cpf_raw,
+            unidade=unidade,
+            phone=phone,
+            email=text,
+            condominio_id=condominio_id,
+        )
+
+        session["tier"] = "visitante"
+        session["onboarding_stage"] = "precadastro_done"
+        _set_session(phone, session, r)
+        return ONBOARDING_MESSAGES["precadastro_success"].format(
+            nome=nome,
+            unidade=unidade,
+        )
 
     session["onboarding_stage"] = "welcome"
     _set_session(phone, session, r)

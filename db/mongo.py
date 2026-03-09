@@ -108,6 +108,56 @@ def link_whatsapp(user_id: str, phone: str) -> bool:
         return False
 
 
+def validate_cpf(cpf: str) -> bool:
+    """Valida CPF usando o algoritmo oficial (11 digitos, digitos verificadores)."""
+    cpf = re.sub(r"\D", "", cpf)
+    if len(cpf) != 11 or cpf == cpf[0] * 11:
+        return False
+    for i in range(9, 11):
+        total = sum(int(cpf[j]) * ((i + 1) - j) for j in range(i))
+        digit = (total * 10) % 11
+        if digit == 10:
+            digit = 0
+        if int(cpf[i]) != digit:
+            return False
+    return True
+
+
+def create_precadastro(
+    nome: str, cpf: str, unidade: str, phone: str,
+    email: str = "", condominio_id: str | None = None,
+) -> dict:
+    """Cria pre-cadastro de morador com ativo=false. Retorna o documento criado."""
+    db = get_db()
+    from datetime import datetime, timezone
+
+    cpf_clean = re.sub(r"\D", "", cpf)
+    phone_clean = _normalize_phone(phone)
+
+    doc: dict = {
+        "nome": nome,
+        "email": email.strip().lower(),
+        "cpf": cpf_clean,
+        "unidade": unidade,
+        "whatsapp": phone_clean,
+        "ativo": False,
+        "role": "morador",
+        "createdAt": datetime.now(timezone.utc),
+    }
+    if condominio_id:
+        try:
+            doc["condominio"] = ObjectId(condominio_id)
+        except Exception:
+            doc["condominio"] = condominio_id
+
+    result = db.users.insert_one(doc)
+    doc["_id"] = str(result.inserted_id)
+    if "condominio" in doc and isinstance(doc["condominio"], ObjectId):
+        doc["condominio"] = str(doc["condominio"])
+    logger.info("Pre-cadastro criado: nome=%s unidade=%s phone=%s", nome, unidade, phone_clean)
+    return doc
+
+
 def find_condominio_by_instance(instance: str) -> dict | None:
     """Busca condominio pelo nome da instancia Evolution API."""
     db = get_db()
