@@ -3,105 +3,306 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Agente de Vendas IA</title>
+    <title>Condix AI - Chat</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: #0f172a;
             color: #e2e8f0;
-            min-height: 100vh;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            background: #1e293b;
+            border-bottom: 1px solid #334155;
+            padding: 12px 20px;
             display: flex;
             align-items: center;
-            justify-content: center;
+            justify-content: space-between;
+            flex-shrink: 0;
         }
-        .container {
-            text-align: center;
-            max-width: 480px;
-            padding: 2rem;
-        }
-        .status {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            background: #1e293b;
-            padding: 8px 16px;
-            border-radius: 24px;
-            font-size: 0.85rem;
-            color: #94a3b8;
-            margin-bottom: 2rem;
-        }
-        .status .dot {
-            width: 8px;
-            height: 8px;
-            background: #22c55e;
-            border-radius: 50%;
-            animation: pulse 2s infinite;
-        }
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.4; }
-        }
-        h1 {
-            font-size: 2rem;
+        .logo {
+            font-size: 1.1rem;
             font-weight: 700;
-            margin-bottom: 0.75rem;
             background: linear-gradient(135deg, #60a5fa, #a78bfa);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
-        p {
-            color: #94a3b8;
-            line-height: 1.6;
-            margin-bottom: 1.5rem;
-        }
-        .endpoints {
-            text-align: left;
-            background: #1e293b;
-            border-radius: 12px;
-            padding: 1.25rem;
-            font-size: 0.85rem;
-        }
-        .endpoints h3 {
-            font-size: 0.75rem;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: #64748b;
-            margin-bottom: 0.75rem;
-        }
-        .endpoint {
+        .status-bar {
             display: flex;
             align-items: center;
-            gap: 8px;
-            padding: 6px 0;
-            color: #cbd5e1;
+            gap: 12px;
+            font-size: 0.75rem;
+            color: #64748b;
         }
-        .method {
+        .status-dot {
+            width: 7px; height: 7px;
+            background: #22c55e;
+            border-radius: 50%;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+        .badge {
+            padding: 2px 8px;
+            border-radius: 10px;
             font-size: 0.7rem;
             font-weight: 600;
-            padding: 2px 6px;
-            border-radius: 4px;
-            min-width: 40px;
-            text-align: center;
         }
-        .get { background: #164e63; color: #22d3ee; }
-        .post { background: #422006; color: #fb923c; }
+        .badge-tier { background: #1e3a5f; color: #60a5fa; }
+        .badge-intent { background: #3b1f63; color: #a78bfa; }
+
+        .phone-bar {
+            background: #1e293b;
+            border-bottom: 1px solid #334155;
+            padding: 8px 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        .phone-bar label { font-size: 0.75rem; color: #64748b; }
+        .phone-bar input {
+            background: #0f172a;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            width: 200px;
+        }
+        .phone-bar input:focus { outline: none; border-color: #60a5fa; }
+        .btn-clear {
+            background: #334155;
+            color: #94a3b8;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            cursor: pointer;
+        }
+        .btn-clear:hover { background: #475569; color: #e2e8f0; }
+
+        .chat-area {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .msg {
+            max-width: 75%;
+            padding: 10px 14px;
+            border-radius: 12px;
+            font-size: 0.9rem;
+            line-height: 1.5;
+            word-wrap: break-word;
+            white-space: pre-wrap;
+        }
+        .msg-user {
+            align-self: flex-end;
+            background: #1d4ed8;
+            color: #fff;
+            border-bottom-right-radius: 4px;
+        }
+        .msg-bot {
+            align-self: flex-start;
+            background: #1e293b;
+            color: #e2e8f0;
+            border-bottom-left-radius: 4px;
+        }
+        .msg-meta {
+            font-size: 0.65rem;
+            color: #64748b;
+            margin-top: 4px;
+        }
+        .msg-system {
+            align-self: center;
+            font-size: 0.75rem;
+            color: #64748b;
+            font-style: italic;
+        }
+        .typing {
+            align-self: flex-start;
+            color: #64748b;
+            font-size: 0.85rem;
+            padding: 8px 0;
+            display: none;
+        }
+        .typing span {
+            animation: blink 1.4s infinite;
+        }
+        .typing span:nth-child(2) { animation-delay: 0.2s; }
+        .typing span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes blink { 0%,100%{opacity:.2} 50%{opacity:1} }
+
+        .input-bar {
+            background: #1e293b;
+            border-top: 1px solid #334155;
+            padding: 12px 20px;
+            display: flex;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+        .input-bar input {
+            flex: 1;
+            background: #0f172a;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+        }
+        .input-bar input:focus { outline: none; border-color: #60a5fa; }
+        .input-bar input::placeholder { color: #475569; }
+        .btn-send {
+            background: #2563eb;
+            color: #fff;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-send:hover { background: #1d4ed8; }
+        .btn-send:disabled { background: #334155; color: #64748b; cursor: not-allowed; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <div class="status"><span class="dot"></span> Sistema ativo</div>
-        <h1>Agente de Vendas IA</h1>
-        <p>Sistema de automacao de vendas via WhatsApp com agentes DEF (Descoberta, Encantamento, Fechamento).</p>
-        <div class="endpoints">
-            <h3>Endpoints</h3>
-            <div class="endpoint"><span class="method get">GET</span> /health</div>
-            <div class="endpoint"><span class="method post">POST</span> /chat</div>
-            <div class="endpoint"><span class="method post">POST</span> /webhook/evolution</div>
-            <div class="endpoint"><span class="method post">POST</span> /rag/ingest</div>
-            <div class="endpoint"><span class="method get">GET</span> /rag/collections</div>
-            <div class="endpoint"><span class="method post">POST</span> /rag/search</div>
+    <header>
+        <span class="logo">Condix AI</span>
+        <div class="status-bar">
+            <span class="status-dot"></span>
+            <span id="tierBadge" class="badge badge-tier">--</span>
+            <span id="intentBadge" class="badge badge-intent">--</span>
+            <span id="providerInfo">--</span>
         </div>
+    </header>
+
+    <div class="phone-bar">
+        <label>Telefone:</label>
+        <input type="text" id="phoneInput" value="557187158083" placeholder="5571999999999">
+        <button class="btn-clear" onclick="clearChat()">Limpar chat</button>
+        <button class="btn-clear" onclick="clearCache()">Limpar cache</button>
     </div>
+
+    <div class="chat-area" id="chatArea">
+        <div class="msg-system">Digite uma mensagem para iniciar a conversa.</div>
+    </div>
+
+    <div class="typing" id="typing">
+        <span>.</span><span>.</span><span>.</span> pensando
+    </div>
+
+    <div class="input-bar">
+        <input type="text" id="msgInput" placeholder="Digite sua mensagem..." autofocus
+               onkeydown="if(event.key==='Enter')sendMsg()">
+        <button class="btn-send" id="btnSend" onclick="sendMsg()">Enviar</button>
+    </div>
+
+    <script>
+        const chatArea = document.getElementById('chatArea');
+        const msgInput = document.getElementById('msgInput');
+        const btnSend = document.getElementById('btnSend');
+        const typing = document.getElementById('typing');
+        const tierBadge = document.getElementById('tierBadge');
+        const intentBadge = document.getElementById('intentBadge');
+        const providerInfo = document.getElementById('providerInfo');
+
+        function addMsg(text, type, meta) {
+            const div = document.createElement('div');
+            div.className = `msg msg-${type}`;
+            div.textContent = text;
+            if (meta) {
+                const m = document.createElement('div');
+                m.className = 'msg-meta';
+                m.textContent = meta;
+                div.appendChild(m);
+            }
+            chatArea.appendChild(div);
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
+        function addSystem(text) {
+            const div = document.createElement('div');
+            div.className = 'msg-system';
+            div.textContent = text;
+            chatArea.appendChild(div);
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+
+        async function sendMsg() {
+            const text = msgInput.value.trim();
+            if (!text) return;
+
+            const phone = document.getElementById('phoneInput').value.trim();
+            if (!phone) { alert('Informe o telefone'); return; }
+
+            addMsg(text, 'user');
+            msgInput.value = '';
+            btnSend.disabled = true;
+            typing.style.display = 'block';
+            chatArea.scrollTop = chatArea.scrollHeight;
+
+            const start = Date.now();
+            try {
+                const res = await fetch('/chat', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ phone, message: text })
+                });
+                const data = await res.json();
+                const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+
+                typing.style.display = 'none';
+
+                const meta = [
+                    data.intent ? `intent: ${data.intent}` : null,
+                    `${elapsed}s`,
+                ].filter(Boolean).join(' · ');
+
+                addMsg(data.reply, 'bot', meta);
+
+                if (data.tier) tierBadge.textContent = data.tier;
+                if (data.intent) intentBadge.textContent = data.intent;
+                if (data.provider) providerInfo.textContent = data.provider;
+
+            } catch (err) {
+                typing.style.display = 'none';
+                addSystem('Erro: ' + err.message);
+            }
+            btnSend.disabled = false;
+            msgInput.focus();
+        }
+
+        function clearChat() {
+            chatArea.innerHTML = '';
+            addSystem('Chat limpo.');
+            tierBadge.textContent = '--';
+            intentBadge.textContent = '--';
+        }
+
+        async function clearCache() {
+            const phone = document.getElementById('phoneInput').value.trim();
+            if (!phone) { alert('Informe o telefone'); return; }
+            try {
+                const res = await fetch(`/session/${phone}`, { method: 'DELETE' });
+                const data = await res.json();
+                clearChat();
+                if (data.deleted) {
+                    addSystem(`Cache limpo para ${phone}. Próxima mensagem fará nova identificação.`);
+                } else {
+                    addSystem(`Nenhuma sessão encontrada para ${phone}.`);
+                }
+                tierBadge.textContent = '--';
+                intentBadge.textContent = '--';
+            } catch (err) {
+                addSystem('Erro ao limpar cache: ' + err.message);
+            }
+        }
+    </script>
 </body>
 </html>

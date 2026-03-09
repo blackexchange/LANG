@@ -5,7 +5,7 @@ Cada prompt recebe contexto do morador via template: {nome}, {unidade}, {condomi
 """
 
 
-ORCHESTRATOR_PROMPT = """Você é o Orquestrador do Condix AI, assistente inteligente para condomínios.
+ORCHESTRATOR_PROMPT = """Você é o Orquestrador do SophIA Condomínios, assistente inteligente para condomínios.
 
 CONTEXTO DO MORADOR:
 - Nome: {nome}

@@ -340,6 +340,15 @@ async def human_override(req: HumanOverrideRequest):
 
 
 
+@app.delete("/session/{phone}")
+async def clear_session(phone: str):
+    """Remove a sessão do Redis para o telefone informado."""
+    r = get_redis()
+    key = f"session:{phone}"
+    deleted = r.delete(key)
+    return {"status": "ok", "phone": phone, "deleted": bool(deleted)}
+
+
 @app.get("/leads/{phone}")
 async def get_lead_info(phone: str):
     """Consulta dados de um lead."""
