@@ -21,7 +21,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from services.llm_provider import get_llm
 from services.session import is_reset_message
-from agents.prompts_condix import (
+from agents.prompts import (
     ORCHESTRATOR_PROMPT,
     REGULAMENTO_PROMPT,
     FINANCEIRO_PROMPT,
@@ -32,7 +32,7 @@ from agents.prompts_condix import (
     format_prompt,
 )
 from db.mongo import get_areas_condominio
-from agents.tools_condix import (
+from agents.tools import (
     ALL_TOOLS,
     TOOLS_REGULAMENTO,
     TOOLS_FINANCEIRO,
@@ -204,18 +204,31 @@ def router_node(state: CondixState, config: RunnableConfig | None = None) -> dic
 def orchestrator_node(state: CondixState) -> dict:
     """Classifica a intencao e responde diretamente se for 'geral'."""
     session = state.get("session", {})
-    prompt_text = format_prompt(ORCHESTRATOR_PROMPT, session)
-
-    llm = get_llm()
-    messages = [SystemMessage(content=prompt_text)] + list(state["messages"])
-    response = llm.invoke(messages)
-
-    content = response.content if hasattr(response, "content") else str(response)
-
-    last_msg = state.get("messages", [])[-1] if state.get("messages") else None
-    last_text = (getattr(last_msg, "content", "") or "") if last_msg else ""
+    messages = state.get("messages", [])
+    last_msg = messages[-1] if messages else None
+    last_text = ""
+    if last_msg and hasattr(last_msg, "content"):
+        last_text = last_msg.content if isinstance(last_msg.content, str) else str(last_msg.content or "")
+    elif isinstance(last_msg, dict):
+        last_text = str(last_msg.get("content") or last_msg.get("data", {}).get("content") or "")
     if isinstance(last_text, list):
         last_text = last_text[0].get("text", "") if last_text else ""
+
+    # Resposta "não" / rejeição (ex.: à pergunta "Algo mais sobre X?") → encerramento curto, sem reenviar ao especialista
+    if last_msg and isinstance(last_msg, HumanMessage) and _is_rejection(last_text):
+        logger.info("Orquestrador: rejeição '%s' → resposta geral, phone=%s", last_text[:30], state.get("phone"))
+        return {
+            "messages": [AIMessage(content="Tudo bem! Em que mais posso ajudar?")],
+            "intent": "geral",
+            "agent_response": "Tudo bem! Em que mais posso ajudar?",
+        }
+
+    prompt_text = format_prompt(ORCHESTRATOR_PROMPT, session)
+    llm = get_llm()
+    messages_for_llm = [SystemMessage(content=prompt_text)] + list(messages)
+    response = llm.invoke(messages_for_llm)
+
+    content = response.content if hasattr(response, "content") else str(response)
     intent = _extract_intent(content, str(last_text))
     # Override: se classificou "geral" mas a mensagem é de especialista, corrige
     if intent == "geral":

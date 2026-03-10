@@ -175,8 +175,8 @@ LANG/
 ├── main.py                  → FastAPI + webhooks (adaptado)
 ├── graph_condix.py          → StateGraph do Orquestrador + Agentes (NOVO)
 ├── mongo_client.py          → Conexão e queries MongoDB (NOVO)
-├── tools_condix.py          → Tools dos agentes especialistas (NOVO)
-├── prompts_condix.py        → System prompts dos agentes (NOVO)
+├── tools/                     → Tools por agente + shared (consultar_regulamento)
+├── prompts/                   → System prompts dos agentes (um arquivo por prompt)
 ├── llm_provider.py          → Abstração de LLMs (existente)
 ├── rag_ingest.py            → Ingestão RAG (existente)
 ├── rag_query.py             → Busca RAG (existente)
@@ -232,7 +232,7 @@ POST /chat
 ## 11. Próximos Passos
 
 1. [ ] Criar `mongo_client.py` com funções de consulta ao MongoDB
-2. [ ] Criar `prompts_condix.py` com os system prompts dos 6 agentes + orquestrador
+2. [x] Criar `agents/prompts/` com um arquivo por prompt (orchestrator, regulamento, financeiro, reservas, ocorrencias, manutencao, portaria) + base.py (format_prompt)
 3. [ ] Criar `tools_condix.py` com as tools que acessam MongoDB e RAG
 4. [ ] Criar `graph_condix.py` com o StateGraph orquestrador → especialistas
 5. [ ] Adaptar `main.py` para usar o novo grafo e suportar Web Chat
