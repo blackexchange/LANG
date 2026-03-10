@@ -85,7 +85,12 @@ SPECIALIST_NAMES = {
 CONFIRM_KEYWORDS = ("sim", "quero", "pode ser", "claro", "confirmo", "por favor", "pode", "ok", "positivo")
 REJECT_KEYWORDS = ("não", "nao", "deixa", "deixa pra lá", "deixa pra la", "outra coisa")
 
-# Frases em que o especialista pergunta se o usuário quer mais alguma coisa → próxima mensagem vai para o geral
+# Respostas curtas de encerramento: apos atendimento do especialista, voltar ao geral
+ACK_OR_CLOSING_KEYWORDS = (
+    "ok", "obrigado", "obrigada", "pronto", "certo", "valeu", "tudo bem", "tá bom",
+    "nada", "encerrar", "fechar", "é isso", "só isso", "por agora", "por enquanto",
+)
+
 HANDOFF_TO_GENERAL_PHRASES = (
     "algo mais",
     "deseja mais alguma coisa",
@@ -112,6 +117,24 @@ def _is_confirmation(text: str) -> bool:
 def _is_rejection(text: str) -> bool:
     t = text.strip().lower()
     return any(kw in t for kw in REJECT_KEYWORDS)
+
+
+def _is_ack_or_closing(text: str) -> bool:
+    """True se a mensagem for curta e indicar encerramento/agradecimento (voltar ao geral)."""
+    t = (text or "").strip().lower()
+    return len(t) < 40 and any(kw in t for kw in ACK_OR_CLOSING_KEYWORDS)
+
+
+def _last_ai_content(messages: list) -> str:
+    """Extrai o texto da última mensagem de tipo AI (ignora ToolMessage)."""
+    for i in range(len(messages) - 1, -1, -1):
+        m = messages[i]
+        if isinstance(m, AIMessage):
+            c = getattr(m, "content", "") or ""
+            return c if isinstance(c, str) else str(c)
+        if isinstance(m, dict) and m.get("type") == "ai":
+            return str(m.get("content") or m.get("data", {}).get("content") or "")
+    return ""
 
 
 def router_node(state: CondixState, config: RunnableConfig | None = None) -> dict:
@@ -182,19 +205,15 @@ def router_node(state: CondixState, config: RunnableConfig | None = None) -> dic
         if _is_rejection(msg_text):
             logger.info("Router: usuário disse 'não' → geral, phone=%s", state.get("phone"))
             return {"intent": "geral", "router_next": "orchestrator", "clear_pending": True}
+        # "ok", "obrigado", "pronto", etc. após atendimento → voltar ao geral (evita ficar preso no especialista)
+        if _is_ack_or_closing(msg_text):
+            logger.info("Router: encerramento/ack '%s' → geral, phone=%s", msg_text[:20], state.get("phone"))
+            return {"intent": "geral", "router_next": "orchestrator", "clear_pending": True}
         # Exceção: se a última resposta do assistente foi "Algo mais?" / "Deseja mais alguma coisa?", transferir para o geral
-        if len(messages) >= 2:
-            prev_ai = messages[-2]
-            prev_text = ""
-            if hasattr(prev_ai, "content"):
-                c = prev_ai.content
-                prev_text = c if isinstance(c, str) else str(c or "")
-            elif isinstance(prev_ai, dict):
-                prev_text = (prev_ai.get("content") or prev_ai.get("data", {}).get("content") or "")
-                prev_text = prev_text if isinstance(prev_text, str) else str(prev_text)
-            if _is_handoff_to_general(prev_text or ""):
-                logger.info("Router: handoff 'algo mais?' → geral, phone=%s", state.get("phone"))
-                return {"intent": "geral", "router_next": "orchestrator", "clear_pending": True}
+        last_ai = _last_ai_content(messages)
+        if last_ai and _is_handoff_to_general(last_ai):
+            logger.info("Router: handoff 'algo mais?' → geral, phone=%s", state.get("phone"))
+            return {"intent": "geral", "router_next": "orchestrator", "clear_pending": True}
         logger.info("Router: sticky intent=%s, phone=%s", current, state.get("phone"))
         return {"intent": current, "router_next": "specialist"}
 
