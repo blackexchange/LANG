@@ -11,10 +11,12 @@ from services.core import (
     get_redis, debounce_check, process_message,
     process_condix_message, send_whatsapp,
 )
+from agents.graph_condix import clear_condix_thread
 from services.llm_provider import detect_provider
 from services.session import (
     get_or_create_session, handle_onboarding,
-    is_reset_message, update_session_intent, STICKY_INTENTS,
+    is_reset_message, update_session_intent, update_session_pending_intent,
+    STICKY_INTENTS,
     increment_palavroes_count,
 )
 from services.content_filter import (
@@ -87,7 +89,8 @@ async def chat(req: ChatRequest):
     session = get_or_create_session(req.phone, r, tenant)
     if is_reset_message(req.message):
         update_session_intent(req.phone, None, r)
-        session["current_intent"] = None
+        update_session_pending_intent(req.phone, None, r)
+        session = get_or_create_session(req.phone, r, tenant)
 
     # Guardrail: palavrões - 1ª vez aviso, 2ª+ bloqueio e notificação
     if contains_palavrao(req.message):
@@ -109,11 +112,18 @@ async def chat(req: ChatRequest):
             provider=detect_provider() or "none",
         )
 
+    # Recarrega sessão do Redis para garantir pending_intent atualizado (confirmação de especialista)
+    session = get_or_create_session(req.phone, r, tenant)
     result = await process_condix_message(req.phone, req.message, session)
 
     intent = result.get("intent")
     new_intent = intent if intent in STICKY_INTENTS else None
     update_session_intent(req.phone, new_intent, r)
+
+    if result.get("clear_pending"):
+        update_session_pending_intent(req.phone, None, r)
+    elif result.get("pending_intent"):
+        update_session_pending_intent(req.phone, result["pending_intent"], r)
 
     return ChatResponse(
         reply=result["reply"],
@@ -171,7 +181,8 @@ async def webhook_evolution(request: Request):
     session = get_or_create_session(phone, r, tenant)
     if is_reset_message(text):
         update_session_intent(phone, None, r)
-        session["current_intent"] = None
+        update_session_pending_intent(phone, None, r)
+        session = get_or_create_session(phone, r, tenant)
 
     # Guardrail: palavrões - 1ª vez aviso, 2ª+ bloqueio e notificação
     if contains_palavrao(text):
@@ -194,6 +205,11 @@ async def webhook_evolution(request: Request):
     new_intent = intent if intent in STICKY_INTENTS else None
     update_session_intent(phone, new_intent, r)
 
+    if result.get("clear_pending"):
+        update_session_pending_intent(phone, None, r)
+    elif result.get("pending_intent"):
+        update_session_pending_intent(phone, result["pending_intent"], r)
+
     return {"status": "ok", "intent": intent}
 
 
@@ -212,8 +228,9 @@ async def human_override(req: HumanOverrideRequest):
 
 @router.delete("/session/{phone}")
 async def clear_session(phone: str):
-    """Remove a sessao do Redis para o telefone informado."""
+    """Remove a sessao do Redis e o checkpoint do LangGraph para o telefone."""
     r = get_redis()
     key = f"session:{phone}"
     deleted = r.delete(key)
+    clear_condix_thread(phone)
     return {"status": "ok", "phone": phone, "deleted": bool(deleted)}

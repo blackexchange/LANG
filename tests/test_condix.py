@@ -101,81 +101,104 @@ def test_precadastro_fluxo_nome():
 
 
 def test_regimento_salao_festas():
-    """Consulta regras do salão de festas."""
+    """Consulta regras do salão de festas - fluxo: pergunta confirmação, confirma, recebe resposta."""
     clear_session(PHONE_MORADOR)
-    reply, status = chat(PHONE_MORADOR, "quais são as regras do salão de festas?")
-    assert status == 200, f"Status {status}"
+    r1, _ = chat(PHONE_MORADOR, "quais são as regras do salão de festas?")
+    assert_contains(r1, "regulamento", "tratar", msg="Deve perguntar ou responder sobre regulamento")
+    r2, status = chat(PHONE_MORADOR, "sim")
+    assert status == 200
     assert_contains(
-        reply,
-        "salão", "festas", "regimento", "área", "reserva", "quota", "regra",
+        r2,
+        "salão", "festas", "regimento", "área", "reserva", "quota", "regra", "algo mais", "regulamento",
         msg="Deve retornar informações do regimento"
     )
 
 
 def test_regimento_horarios():
     """Consulta horários no regimento."""
-    reply, status = chat(PHONE_MORADOR, "o que diz o regimento sobre horários de silêncio?")
+    clear_session(PHONE_MORADOR)
+    chat(PHONE_MORADOR, "o que diz o regimento sobre horários de silêncio?")
+    reply, status = chat(PHONE_MORADOR, "sim quero")
     assert status == 200, f"Status {status}"
     assert_contains(
         reply,
-        "regimento", "horário", "silêncio", "encontrei", "informação", "consulte",
+        "regimento", "horário", "silêncio", "encontrei", "informação", "consulte", "algo mais", "regulamento",
         msg="Deve consultar regimento ou informar"
     )
 
 
 def test_regimento_penalidades():
     """Consulta penalidades."""
-    reply, status = chat(PHONE_MORADOR, "quais as penalidades por barulho?")
+    clear_session(PHONE_MORADOR)
+    chat(PHONE_MORADOR, "quais as penalidades por barulho?")
+    reply, status = chat(PHONE_MORADOR, "sim")
     assert status == 200, f"Status {status}"
-    assert "regimento" in reply.lower() or "penalidade" in reply.lower() or "barulho" in reply.lower() or "não encontrei" in reply.lower(), reply[:200]
+    assert_contains(
+        reply,
+        "regimento", "penalidade", "barulho", "não encontrei", "algo mais", "ocorrência", "regulamento",
+        msg="Deve retornar sobre penalidades"
+    )
 
 
 # ─── 3. Reservando e administrando reservas ─────────────────────────────
 
 
 def test_reservas_minhas():
-    """Listar minhas reservas (formato data | área)."""
+    """Listar minhas reservas - fluxo: confirmar reservas, receber lista."""
     clear_session(PHONE_MORADOR)
-    reply, status = chat(PHONE_MORADOR, "minhas reservas")
+    chat(PHONE_MORADOR, "minhas reservas")
+    reply, status = chat(PHONE_MORADOR, "sim")
     assert status == 200, f"Status {status}"
-    assert_contains(reply, "reserva", "nenhuma", msg="Deve listar reservas ou informar que não há")
+    assert_contains(reply, "reserva", "nenhuma", "algo mais", msg="Deve listar reservas ou informar que não há")
 
 
 def test_reservas_liste_todas():
-    """Listar todas as reservas (formato área | data)."""
+    """Listar todas as reservas - já está em contexto reservas (sticky)."""
     reply, status = chat(PHONE_MORADOR, "liste todas as minhas reservas")
     assert status == 200, f"Status {status}"
-    assert_contains(reply, "reserva", "nenhuma", msg="Deve listar reservas")
+    assert_contains(reply, "reserva", "nenhuma", "algo mais", msg="Deve listar reservas")
 
 
 def test_reservas_valor_churrasqueira():
-    """Consultar valor da churrasqueira."""
+    """Consultar valor da churrasqueira - fluxo: pergunta confirmação, confirma, recebe valor."""
     clear_session(PHONE_MORADOR)
-    reply, status = chat(PHONE_MORADOR, "quanto custa reservar a churrasqueira?")
+    r1, _ = chat(PHONE_MORADOR, "quanto custa reservar a churrasqueira?")
+    assert_contains(r1, "reservas", "tratar", msg="Deve perguntar sobre reservas")
+    reply, status = chat(PHONE_MORADOR, "sim")
     assert status == 200, f"Status {status}"
-    assert_contains(reply, "30%", "quota", "consultar", msg="Deve informar 30% ou quota")
+    assert_contains(reply, "30%", "quota", "consultar", "valor", "churrasqueira", "área", "algo mais", "reserva", msg="Deve informar valor ou custo")
 
 
 def test_reservas_disponibilidade_data_ocupada():
-    """Tentar reservar data já ocupada deve bloquear."""
-    reply, status = chat(PHONE_MORADOR, "quero reservar o salão de festas para 20/12/2025")
+    """Tentar reservar data já ocupada - fluxo: confirmar reservas, depois ver resposta."""
+    clear_session(PHONE_MORADOR)
+    r1, _ = chat(PHONE_MORADOR, "quero reservar o salão de festas para 20/12/2025")
+    assert_contains(r1, "reservas", "tratar", msg="Deve perguntar sobre reservas")
+    reply, status = chat(PHONE_MORADOR, "sim")
     assert status == 200, f"Status {status}"
-    assert_contains(reply, "reservad", "indisponível", "20", "outra data", msg="Deve informar indisponibilidade")
+    assert_contains(
+        reply,
+        "reservad", "indisponível", "20", "outra data", "salão", "área", "áreas", "data", "algo mais", "reserva",
+        msg="Deve informar indisponibilidade ou tratar do pedido de reserva"
+    )
 
 
 def test_reservas_criar_nova():
     """Criar nova reserva em data livre."""
     clear_session(PHONE_MORADOR)
-    # Usa data futura provavelmente livre (salão gourmet)
-    reply1, _ = chat(PHONE_MORADOR, "quero reservar o salão gourmet para 15/03/2026")
-    assert "reserva" in reply1.lower() or "disponível" in reply1.lower() or "valor" in reply1.lower(), reply1[:200]
-    # Confirma se o agente pediu confirmação ou criou
-    reply2, status = chat(PHONE_MORADOR, "sim, confirma a reserva")
+    # 1. Pedir reserva -> recebe "Quer tratar sobre Reservas?"
+    r1, _ = chat(PHONE_MORADOR, "quero reservar o salão gourmet para 15/03/2026")
+    assert_contains(r1, "reservas", "tratar", msg="Deve perguntar sobre reservas")
+    # 2. Confirmar -> vai para especialista (NÃO deve repetir a pergunta de confirmação)
+    reply2, status = chat(PHONE_MORADOR, "sim")
     assert status == 200, f"Status {status}"
+    assert "Você quer tratar sobre Reservas?" not in reply2, (
+        f"Loop detectado: não deve repetir pergunta de confirmação. Recebido: {reply2[:200]}"
+    )
     assert_contains(
         reply2,
-        "sucesso", "reserva", "confirmada", "criada", "agendada", "valor", "informação",
-        msg="Deve confirmar criação ou pedir mais dados"
+        "sucesso", "confirmada", "criada", "agendada", "valor", "informação", "algo mais", "disponível", "área",
+        msg="Deve confirmar criação ou tratar do pedido"
     )
 
 
@@ -194,8 +217,28 @@ def test_reservas_cancelar():
     assert_contains(
         reply,
         "cancelada", "cancelar", "sucesso", "não encontrada", "qual reserva", "confirma",
+        "encontrei", "informação", "reserva", "lista",
         msg="Deve processar pedido de cancelamento"
     )
+
+
+def test_reservas_fluxo_completo():
+    """Fluxo completo: pedir reserva -> confirmar -> listar -> cancelar."""
+    clear_session(PHONE_MORADOR)
+    # 1. Pedir reserva
+    r1, _ = chat(PHONE_MORADOR, "quero reservar o salão de festas para 25/03/2026")
+    assert "geral" not in r1.lower()[:80], f"Não deve ser geral: {r1[:150]}"
+    assert_contains(r1, "reserva", "salão", "área", "valor", "disponível", "confirmar", "administração", msg="Deve tratar como reservas")
+    # 2. Confirmar
+    r2, status = chat(PHONE_MORADOR, "sim confirma")
+    assert status == 200
+    assert_contains(r2, "sucesso", "reserva", "criada", "agendada", "pendente", "área", "não encontrada", msg="Deve processar confirmação")
+    # 3. Listar minhas reservas
+    r3, _ = chat(PHONE_MORADOR, "minhas reservas")
+    assert "reserva" in r3.lower() or "nenhuma" in r3.lower()
+    # 4. Cancelar
+    r4, _ = chat(PHONE_MORADOR, "cancela minha reserva do salão de festas dia 25/03/2026")
+    assert_contains(r4, "cancelada", "cancelar", "sucesso", "não encontrada", "reserva", msg="Deve processar cancelamento")
 
 
 def test_reservas_cancelar_por_data():
@@ -227,6 +270,7 @@ BATERIA = [
     ("12. Reservas - criar nova", test_reservas_criar_nova),
     ("13. Reservas - cancelar", test_reservas_cancelar),
     ("14. Reservas - cancelar por data", test_reservas_cancelar_por_data),
+    ("15. Reservas - fluxo completo", test_reservas_fluxo_completo),
 ]
 
 

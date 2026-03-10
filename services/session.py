@@ -96,8 +96,9 @@ STICKY_INTENTS = ("regulamento", "financeiro", "reservas", "ocorrencias", "manut
 
 RESET_KEYWORDS = (
     "voltar", "menu", "outra coisa", "outro assunto", "mudar",
-    "cancelar", "sair", "encerrar", "recepcao", "recepção",
+    "sair", "encerrar", "recepcao", "recepção",
 )
+# NÃO incluir "cancelar" - "cancelar minha reserva" é ação do especialista
 
 
 def is_reset_message(text: str) -> bool:
@@ -371,6 +372,16 @@ def update_session_intent(phone: str, intent: str | None, r: redis_lib.Redis):
     session["current_intent"] = intent
     _set_session(phone, session, r)
     logger.info("Session intent atualizado: phone=%s intent=%s", phone, intent)
+
+
+def update_session_pending_intent(phone: str, intent: str | None, r: redis_lib.Redis):
+    """Define ou limpa pending_intent (confirmação antes de rotear ao especialista)."""
+    session = _get_session_data(phone, r)
+    if not session:
+        return
+    session["pending_intent"] = intent
+    _set_session(phone, session, r)
+    logger.info("Session pending_intent: phone=%s intent=%s", phone, intent)
 
 
 def increment_palavroes_count(phone: str, r: redis_lib.Redis):

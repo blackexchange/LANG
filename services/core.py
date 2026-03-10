@@ -65,26 +65,46 @@ async def process_message(phone: str, message: str) -> dict:
     return {"reply": reply, "stage": stage}
 
 
+CONFIRM_KEYWORDS = ("sim", "quero", "pode ser", "claro", "confirmo", "por favor", "pode", "ok", "positivo")
+
+
 async def process_condix_message(phone: str, message: str, session: dict) -> dict:
     """Processa mensagem pelo grafo Condix (agentes do condomínio)."""
     thread_id = f"condix:{phone}"
+    config = {"configurable": {"thread_id": thread_id}}
 
-    result = await condix_graph.ainvoke(
-        {
-            "messages": [("human", message)],
-            "phone": phone,
-            "session": session,
-            "intent": "",
-            "agent_response": "",
-        },
-        config={"configurable": {"thread_id": thread_id}},
-    )
+    invoke_input = {
+        "messages": [("human", message)],
+        "phone": phone,
+        "session": dict(session),
+    }
+    if session.get("pending_intent"):
+        invoke_input["pending_intent"] = session["pending_intent"]
+        invoke_input["session"]["pending_intent"] = session["pending_intent"]
+        t = message.strip().lower()
+        is_confirmation = any(kw in t for kw in CONFIRM_KEYWORDS) and len(t) < 50
+        if is_confirmation:
+            invoke_input["force_intent"] = session["pending_intent"]
+            invoke_input["session"] = {**session, "pending_intent": session["pending_intent"]}
+            config["configurable"]["force_intent"] = session["pending_intent"]
+            # Gravar force_intent no checkpoint para o router enxergar (merge pode não preservar input)
+            try:
+                await condix_graph.aupdate_state(config, {"force_intent": session["pending_intent"]})
+            except Exception:
+                pass
+
+    result = await condix_graph.ainvoke(invoke_input, config=config)
 
     last_msg = result["messages"][-1]
     reply = last_msg.content if hasattr(last_msg, "content") else str(last_msg)
     intent = result.get("intent", "geral")
 
-    return {"reply": reply, "intent": intent}
+    return {
+        "reply": reply,
+        "intent": intent,
+        "pending_intent": result.get("pending_intent"),
+        "clear_pending": result.get("clear_pending", False),
+    }
 
 
 def send_whatsapp(phone: str, text: str, instance: str | None = None):

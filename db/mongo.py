@@ -205,6 +205,20 @@ def get_condominio(condominio_id: str) -> dict | None:
         return None
 
 
+def get_areas_condominio(condominio_id: str, limit: int = 30) -> list[dict]:
+    """Retorna áreas comuns do condomínio para contexto do agente."""
+    if not condominio_id:
+        return []
+    try:
+        return query_collection(
+            "areas",
+            {"condominio": ObjectId(condominio_id)},
+            limit=limit,
+        )
+    except Exception:
+        return []
+
+
 def find_area_by_name(condominio_id: str, nome: str) -> dict | None:
     """Busca área comum por nome no condomínio. Retorna doc com _id, nome, valor, etc."""
     db = get_db()
