@@ -38,13 +38,41 @@ def consultar_regulamento(query: str, collection: str = "regimento") -> str:
 
 
 @tool
-def consultar_reservas(condominio_id: str, morador_id: str = "", area: str = "") -> str:
-    """Consulta reservas de áreas comuns do condomínio.
+def verificar_disponibilidade(condominio_id: str, area_nome: str, data: str) -> str:
+    """Verifica se uma área está disponível para reserva na data informada.
+    Use SEMPRE antes de criar_reserva para evitar conflitos.
 
     Args:
-        condominio_id: ID do condomínio para filtrar.
-        morador_id: ID do morador (opcional, para filtrar reservas do morador).
-        area: Nome da área comum (opcional, para filtrar por área).
+        condominio_id: ID do condomínio.
+        area_nome: Nome da área comum.
+        data: Data desejada (formato: YYYY-MM-DD).
+    """
+    db = get_db()
+    try:
+        q = {
+            "condominio": ObjectId(condominio_id),
+            "area_nome": {"$regex": area_nome.strip(), "$options": "i"},
+            "data": data.strip(),
+            "status": {"$nin": ["cancelada"]},
+        }
+        existe = db.reservas.find_one(q)
+        if existe:
+            return f"Indisponível: já existe reserva para {area_nome} na data {data}."
+        return f"Disponível: {area_nome} está livre para {data}."
+    except Exception as e:
+        logger.error("Erro ao verificar disponibilidade: %s", e)
+        return f"Erro ao verificar: {e}"
+
+
+@tool
+def consultar_reservas(condominio_id: str, morador_id: str, area: str = "", formato: str = "data_area") -> str:
+    """Lista as reservas do morador. NUNCA use sem morador_id - só exiba reservas da unidade do morador.
+
+    Args:
+        condominio_id: ID do condomínio.
+        morador_id: ID do morador (OBRIGATÓRIO - sempre passe do contexto).
+        area: Nome da área (opcional, para filtrar).
+        formato: "data_area" para "minhas reservas" (Data | Área) ou "area_data" para listar (Área | Data).
     """
     query: dict = {}
     try:
@@ -52,26 +80,33 @@ def consultar_reservas(condominio_id: str, morador_id: str = "", area: str = "")
     except Exception:
         query["condominio"] = condominio_id
 
-    if morador_id:
-        try:
-            query["usuario"] = ObjectId(morador_id)
-        except Exception:
-            query["usuario"] = morador_id
+    try:
+        query["usuario"] = ObjectId(morador_id)
+    except Exception:
+        query["usuario"] = morador_id
+
+    query["status"] = {"$nin": ["cancelada"]}
 
     if area:
-        query["area_nome"] = {"$regex": area, "$options": "i"}
+        query["area_nome"] = {"$regex": area.strip(), "$options": "i"}
 
-    reservas = query_collection("reservas", query, limit=10)
+    db = get_db()
+    reservas = list(db.reservas.find(query).sort("data", 1).limit(20))
     if not reservas:
         return "Nenhuma reserva encontrada."
 
     lines = []
     for r in reservas:
+        rid = str(r["_id"])
+        r["_id"] = rid
         data = r.get("data", "N/A")
         area_nome = r.get("area_nome") or r.get("area", "N/A")
-        status = r.get("status", "N/A")
-        lines.append(f"- {area_nome} | Data: {data} | Status: {status}")
-    return "Reservas encontradas:\n" + "\n".join(lines)
+        suffix = f" (ID: {rid})"
+        if formato == "area_data":
+            lines.append(f"- {area_nome} | {data}{suffix}")
+        else:
+            lines.append(f"- {data} | {area_nome}{suffix}")
+    return "Reservas:\n" + "\n".join(lines)
 
 
 @tool
@@ -226,7 +261,7 @@ def consultar_areas_comuns(condominio_id: str) -> str:
 
 @tool
 def criar_reserva(condominio_id: str, morador_id: str, area_nome: str, data: str, observacao: str = "") -> str:
-    """Cria uma reserva de área comum para o morador.
+    """Cria uma reserva de área comum para o morador. Verifica disponibilidade antes.
 
     Args:
         condominio_id: ID do condomínio.
@@ -237,11 +272,20 @@ def criar_reserva(condominio_id: str, morador_id: str, area_nome: str, data: str
     """
     db = get_db()
     try:
+        q_check = {
+            "condominio": ObjectId(condominio_id),
+            "area_nome": {"$regex": area_nome.strip(), "$options": "i"},
+            "data": data.strip(),
+            "status": {"$nin": ["cancelada"]},
+        }
+        if db.reservas.find_one(q_check):
+            return f"Erro: já existe reserva para {area_nome} na data {data}. Escolha outra data ou área."
+
         doc = {
             "condominio": ObjectId(condominio_id),
             "usuario": ObjectId(morador_id),
-            "area_nome": area_nome,
-            "data": data,
+            "area_nome": area_nome.strip(),
+            "data": data.strip(),
             "observacao": observacao,
             "status": "confirmada",
             "createdAt": datetime.now(timezone.utc),
@@ -254,21 +298,24 @@ def criar_reserva(condominio_id: str, morador_id: str, area_nome: str, data: str
 
 
 @tool
-def cancelar_reserva(reserva_id: str) -> str:
-    """Cancela uma reserva existente.
+def cancelar_reserva(reserva_id: str, morador_id: str) -> str:
+    """Cancela uma reserva do morador. Só cancela se a reserva pertencer ao morador.
 
     Args:
         reserva_id: ID da reserva a cancelar.
+        morador_id: ID do morador (OBRIGATÓRIO - só pode cancelar suas próprias reservas).
     """
     db = get_db()
     try:
         result = db.reservas.update_one(
-            {"_id": ObjectId(reserva_id)},
+            {"_id": ObjectId(reserva_id), "usuario": ObjectId(morador_id)},
             {"$set": {"status": "cancelada"}},
         )
         if result.modified_count > 0:
             return "Reserva cancelada com sucesso."
-        return "Reserva não encontrada ou já cancelada."
+        if result.matched_count == 0:
+            return "Reserva não encontrada ou não pertence a você. Só é possível cancelar suas próprias reservas."
+        return "Reserva já cancelada."
     except Exception as e:
         logger.error("Erro ao cancelar reserva: %s", e)
         return f"Erro ao cancelar reserva: {e}"
@@ -360,7 +407,14 @@ def criar_autorizacao(condominio_id: str, morador_id: str, nome_visitante: str, 
 # Agrupamento de tools por agente
 TOOLS_REGULAMENTO = [consultar_regulamento]
 TOOLS_FINANCEIRO = [consultar_financeiro]
-TOOLS_RESERVAS = [consultar_reservas, consultar_areas_comuns, criar_reserva, cancelar_reserva]
+TOOLS_RESERVAS = [
+    consultar_regulamento,
+    verificar_disponibilidade,
+    consultar_reservas,
+    consultar_areas_comuns,
+    criar_reserva,
+    cancelar_reserva,
+]
 TOOLS_OCORRENCIAS = [consultar_ocorrencias, registrar_ocorrencia, criar_solicitacao]
 TOOLS_MANUTENCAO = [consultar_manutencoes]
 TOOLS_PORTARIA = [consultar_encomendas, criar_autorizacao]

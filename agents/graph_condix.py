@@ -18,6 +18,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.checkpoint.memory import MemorySaver
 
 from services.llm_provider import get_llm
+from services.session import is_reset_message
 from agents.prompts_condix import (
     ORCHESTRATOR_PROMPT,
     REGULAMENTO_PROMPT,
@@ -63,9 +64,34 @@ AGENT_CONFIG = {
 }
 
 VALID_INTENTS = set(AGENT_CONFIG.keys()) | {"geral"}
+SPECIALIST_INTENTS = set(AGENT_CONFIG.keys())
 
 
 # ── Nos do grafo ─────────────────────────────────────────────────────
+
+
+def router_node(state: CondixState) -> dict:
+    """
+    Roteamento inicial: se session tem current_intent (specialist) e msg nao e reset,
+    vai direto ao specialist. Senao vai ao orchestrator.
+    """
+    session = state.get("session", {})
+    messages = state.get("messages", [])
+    last_msg = messages[-1] if messages else None
+    msg_text = ""
+    if last_msg and hasattr(last_msg, "content"):
+        msg_text = last_msg.content if isinstance(last_msg.content, str) else str(last_msg.content)
+
+    if is_reset_message(msg_text):
+        logger.info("Router: reset detectado, phone=%s", state.get("phone"))
+        return {"intent": "", "router_next": "orchestrator"}
+
+    current = session.get("current_intent")
+    if current and current in SPECIALIST_INTENTS:
+        logger.info("Router: sticky intent=%s, phone=%s", current, state.get("phone"))
+        return {"intent": current, "router_next": "specialist"}
+
+    return {"router_next": "orchestrator"}
 
 
 def orchestrator_node(state: CondixState) -> dict:
@@ -194,6 +220,11 @@ def save_history(state: CondixState) -> dict:
 # ── Roteamento ───────────────────────────────────────────────────────
 
 
+def route_from_start(state: CondixState) -> str:
+    """Roteamento apos router_node: orchestrator ou specialist."""
+    return state.get("router_next", "orchestrator")
+
+
 def route_after_orchestrator(state: CondixState) -> str:
     intent = state.get("intent", "geral")
     if intent == "geral":
@@ -236,6 +267,7 @@ def inject_rag_collection(state: CondixState) -> dict:
 def build_condix_graph():
     graph = StateGraph(CondixState)
 
+    graph.add_node("router", router_node)
     graph.add_node("orchestrator", orchestrator_node)
     graph.add_node("specialist", specialist_node)
     graph.add_node("inject_rag", inject_rag_collection)
@@ -243,7 +275,11 @@ def build_condix_graph():
     graph.add_node("post_tools", post_tools_node)
     graph.add_node("save_history", save_history)
 
-    graph.add_edge(START, "orchestrator")
+    graph.add_edge(START, "router")
+    graph.add_conditional_edges("router", route_from_start, {
+        "orchestrator": "orchestrator",
+        "specialist": "specialist",
+    })
 
     graph.add_conditional_edges("orchestrator", route_after_orchestrator, {
         "specialist": "specialist",

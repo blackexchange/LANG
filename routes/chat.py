@@ -12,7 +12,14 @@ from services.core import (
     process_condix_message, send_whatsapp,
 )
 from services.llm_provider import detect_provider
-from services.session import get_or_create_session, handle_onboarding
+from services.session import (
+    get_or_create_session, handle_onboarding,
+    is_reset_message, update_session_intent, STICKY_INTENTS,
+    increment_palavroes_count,
+)
+from services.content_filter import (
+    contains_palavrao, MSG_AVISO, MSG_BLOQUEADO,
+)
 from services.tenant import get_tenant_by_instance, get_tenant_by_condominio_id
 from db.database import get_lead, upsert_lead
 
@@ -78,10 +85,39 @@ async def chat(req: ChatRequest):
             )
 
     session = get_or_create_session(req.phone, r, tenant)
+    if is_reset_message(req.message):
+        update_session_intent(req.phone, None, r)
+        session["current_intent"] = None
+
+    # Guardrail: palavrões - 1ª vez aviso, 2ª+ bloqueio e notificação
+    if contains_palavrao(req.message):
+        count = session.get("palavroes_count", 0)
+        if count >= 1:
+            logger.warning(
+                "Palavrão bloqueado: phone=%s condominio=%s msg=%s",
+                req.phone, session.get("condominio_nome"), req.message[:50],
+            )
+            return ChatResponse(
+                reply=MSG_BLOQUEADO,
+                tier=session.get("tier", "morador"),
+                provider=detect_provider() or "none",
+            )
+        increment_palavroes_count(req.phone, r)
+        return ChatResponse(
+            reply=MSG_AVISO,
+            tier=session.get("tier", "morador"),
+            provider=detect_provider() or "none",
+        )
+
     result = await process_condix_message(req.phone, req.message, session)
+
+    intent = result.get("intent")
+    new_intent = intent if intent in STICKY_INTENTS else None
+    update_session_intent(req.phone, new_intent, r)
+
     return ChatResponse(
         reply=result["reply"],
-        intent=result.get("intent"),
+        intent=intent,
         tier="morador",
         provider=detect_provider() or "none",
     )
@@ -133,10 +169,32 @@ async def webhook_evolution(request: Request):
             return {"status": "onboarding", "tier": session["tier"]}
 
     session = get_or_create_session(phone, r, tenant)
+    if is_reset_message(text):
+        update_session_intent(phone, None, r)
+        session["current_intent"] = None
+
+    # Guardrail: palavrões - 1ª vez aviso, 2ª+ bloqueio e notificação
+    if contains_palavrao(text):
+        count = session.get("palavroes_count", 0)
+        if count >= 1:
+            logger.warning(
+                "Palavrão bloqueado: phone=%s condominio=%s msg=%s",
+                phone, session.get("condominio_nome"), text[:50],
+            )
+            send_whatsapp(phone, MSG_BLOQUEADO, evo_instance)
+            return {"status": "blocked", "reason": "palavroes"}
+        increment_palavroes_count(phone, r)
+        send_whatsapp(phone, MSG_AVISO, evo_instance)
+        return {"status": "warning", "reason": "palavroes"}
+
     result = await process_condix_message(phone, text, session)
     send_whatsapp(phone, result["reply"], evo_instance)
 
-    return {"status": "ok", "intent": result.get("intent", "geral")}
+    intent = result.get("intent", "geral")
+    new_intent = intent if intent in STICKY_INTENTS else None
+    update_session_intent(phone, new_intent, r)
+
+    return {"status": "ok", "intent": intent}
 
 
 @router.post("/human-override")

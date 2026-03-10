@@ -29,11 +29,6 @@ TTL_MORADOR = 24 * 60 * 60  # 24 horas
 SESSION_PREFIX = "session:"
 
 ONBOARDING_MESSAGES = {
-    "welcome": (
-        "Olá! 👋 Sou a assistente virtual do seu condomínio.\n\n"
-        "Para te atender, preciso confirmar seus dados.\n"
-        "Qual o número da sua unidade (apartamento)?"
-    ),
     "ask_cpf": (
         "Perfeito! Agora, por segurança, me informe os "
         "últimos 4 dígitos do seu CPF."
@@ -82,6 +77,38 @@ ONBOARDING_MESSAGES = {
 }
 
 
+def _get_welcome_text(session: dict, key: str = "welcome") -> str:
+    """Retorna mensagem de boas-vindas com nome do condomínio."""
+    condominio = session.get("condominio_nome") or "seu condomínio"
+    if key == "welcome":
+        return (
+            f"Olá! 👋 Sou a assistente virtual do condomínio *{condominio}*.\n\n"
+            "Para te atender, preciso confirmar seus dados.\n"
+            "Qual o número da sua unidade (apartamento)?"
+        )
+    if key == "welcome_back":
+        return (
+            f"Olá novamente! Sou a assistente virtual do condomínio *{condominio}*.\n"
+            "Você ainda não está vinculado ao sistema.\n"
+            "Vamos tentar de novo? Qual o número da sua unidade?"
+        )
+    return ""
+
+
+STICKY_INTENTS = ("regulamento", "financeiro", "reservas", "ocorrencias", "manutencao", "portaria")
+
+RESET_KEYWORDS = (
+    "voltar", "menu", "outra coisa", "outro assunto", "mudar",
+    "cancelar", "sair", "encerrar", "recepcao", "recepção",
+)
+
+
+def is_reset_message(text: str) -> bool:
+    """Detecta se o morador quer trocar de tema ou voltar a recepcao."""
+    t = text.strip().lower()
+    return any(kw in t for kw in RESET_KEYWORDS)
+
+
 def _session_key(phone: str) -> str:
     return f"{SESSION_PREFIX}{phone}"
 
@@ -117,6 +144,7 @@ def _new_session(tier: str = "novo", tenant: dict | None = None) -> dict:
         "rag_collection": t.get("rag_collection"),
         "unidade": None,
         "nome": None,
+        "current_intent": None,
         "onboarding_stage": "welcome",
         "onboarding_attempts": 0,
         "last_interaction": datetime.now(timezone.utc).isoformat(),
@@ -170,6 +198,7 @@ def _build_morador_session(user: dict, tenant: dict | None = None) -> dict:
         "rag_collection": t.get("rag_collection"),
         "unidade": user.get("unidade"),
         "nome": user.get("nome") or user.get("name"),
+        "current_intent": None,
         "onboarding_stage": "done",
         "onboarding_attempts": 0,
         "last_interaction": datetime.now(timezone.utc).isoformat(),
@@ -199,8 +228,8 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
         session["onboarding_stage"] = "waiting_unit"
         _set_session(phone, session, r)
         if tier == "visitante":
-            return ONBOARDING_MESSAGES["welcome_back"]
-        return ONBOARDING_MESSAGES["welcome"]
+            return _get_welcome_text(session, "welcome_back")
+        return _get_welcome_text(session, "welcome")
 
     if stage == "waiting_unit":
         condominio_id = session.get("condominio_id")
@@ -326,15 +355,34 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
     session["onboarding_stage"] = "welcome"
     _set_session(phone, session, r)
     if tier == "visitante":
-        return ONBOARDING_MESSAGES["welcome_back"]
-    return ONBOARDING_MESSAGES["welcome"]
+        return _get_welcome_text(session, "welcome_back")
+    return _get_welcome_text(session, "welcome")
 
 
 def get_welcome_message(session: dict) -> str:
     """Retorna mensagem de boas-vindas para sessao nova."""
     if session.get("tier") == "visitante":
-        return ONBOARDING_MESSAGES["welcome_back"]
-    return ONBOARDING_MESSAGES["welcome"]
+        return _get_welcome_text(session, "welcome_back")
+    return _get_welcome_text(session, "welcome")
+
+
+def update_session_intent(phone: str, intent: str | None, r: redis_lib.Redis):
+    """Atualiza ou limpa current_intent na sessao Redis."""
+    session = _get_session_data(phone, r)
+    if not session:
+        return
+    session["current_intent"] = intent
+    _set_session(phone, session, r)
+    logger.info("Session intent atualizado: phone=%s intent=%s", phone, intent)
+
+
+def increment_palavroes_count(phone: str, r: redis_lib.Redis):
+    """Incrementa contador de palavrões na sessão."""
+    session = _get_session_data(phone, r)
+    if not session:
+        return
+    session["palavroes_count"] = session.get("palavroes_count", 0) + 1
+    _set_session(phone, session, r)
 
 
 def promote_to_morador(phone: str, user: dict, r: redis_lib.Redis, tenant: dict | None = None) -> dict:
