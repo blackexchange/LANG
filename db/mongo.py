@@ -205,6 +205,28 @@ def get_condominio(condominio_id: str) -> dict | None:
         return None
 
 
+def find_area_by_name(condominio_id: str, nome: str) -> dict | None:
+    """Busca área comum por nome no condomínio. Retorna doc com _id, nome, valor, etc."""
+    db = get_db()
+    try:
+        n = nome.strip()
+        area = db.areas.find_one({
+            "condominio": ObjectId(condominio_id),
+            "$or": [
+                {"nome": {"$regex": n, "$options": "i"}},
+                {"name": {"$regex": n, "$options": "i"}},
+            ],
+        })
+        if area:
+            area["_id"] = str(area["_id"])
+            area["nome"] = area.get("nome") or area.get("name", "")
+            if "condominio" in area and isinstance(area["condominio"], ObjectId):
+                area["condominio"] = str(area["condominio"])
+        return area
+    except Exception:
+        return None
+
+
 def query_collection(collection_name: str, query: dict, limit: int = 20, projection: dict | None = None) -> list[dict]:
     """Query generica em uma collection do MongoDB. Converte ObjectId para string."""
     db = get_db()

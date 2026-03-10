@@ -78,18 +78,15 @@ ONBOARDING_MESSAGES = {
 
 
 def _get_welcome_text(session: dict, key: str = "welcome") -> str:
-    """Retorna mensagem de boas-vindas com nome do condomínio."""
-    condominio = session.get("condominio_nome") or "seu condomínio"
+    """Retorna mensagem de boas-vindas (natural, sem se identificar)."""
     if key == "welcome":
         return (
-            f"Olá! 👋 Sou a assistente virtual do condomínio *{condominio}*.\n\n"
-            "Para te atender, preciso confirmar seus dados.\n"
+            "Olá! 👋 Para te atender, preciso confirmar seus dados.\n"
             "Qual o número da sua unidade (apartamento)?"
         )
     if key == "welcome_back":
         return (
-            f"Olá novamente! Sou a assistente virtual do condomínio *{condominio}*.\n"
-            "Você ainda não está vinculado ao sistema.\n"
+            "Olá novamente! Você ainda não está vinculado ao sistema.\n"
             "Vamos tentar de novo? Qual o número da sua unidade?"
         )
     return ""
