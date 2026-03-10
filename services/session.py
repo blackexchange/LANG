@@ -15,7 +15,10 @@ from datetime import datetime, timezone
 
 import redis as redis_lib
 
-from db.mongo import find_user_by_phone, validate_onboarding, link_whatsapp, validate_cpf, create_precadastro
+from db.mongo import (
+    find_user_by_phone, validate_onboarding, link_whatsapp,
+    validate_cpf, create_precadastro, get_unidades_condominio,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +191,20 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
         return ONBOARDING_MESSAGES["welcome"]
 
     if stage == "waiting_unit":
+        condominio_id = session.get("condominio_id")
+        if condominio_id:
+            unidades = get_unidades_condominio(condominio_id)
+            if unidades:
+                try:
+                    unit_val = int(text)
+                except ValueError:
+                    unit_val = None
+                text_lower = text.strip().lower()
+                if unit_val not in unidades and text_lower not in [str(u).lower() for u in unidades]:
+                    return (
+                        f"A unidade *{text}* não existe neste condomínio.\n"
+                        "Por favor, informe um número de unidade válido."
+                    )
         session["unidade"] = text
         session["onboarding_stage"] = "waiting_cpf"
         _set_session(phone, session, r)
@@ -267,7 +284,7 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
         condominio_id = session.get("condominio_id")
         cpf_raw = session.get("cpf_precadastro", "")
 
-        create_precadastro(
+        result = create_precadastro(
             nome=nome,
             cpf=cpf_raw,
             unidade=unidade,
@@ -275,6 +292,16 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
             email=text,
             condominio_id=condominio_id,
         )
+
+        if result is None:
+            session["tier"] = "visitante"
+            session["onboarding_stage"] = "welcome"
+            _set_session(phone, session, r)
+            return (
+                "Já existe um cadastro com esse CPF no sistema. 😕\n"
+                "Se você já fez o pré-cadastro, aguarde a aprovação.\n"
+                "Caso contrário, procure a administração do condomínio."
+            )
 
         session["tier"] = "visitante"
         session["onboarding_stage"] = "precadastro_done"

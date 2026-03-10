@@ -108,6 +108,19 @@ def link_whatsapp(user_id: str, phone: str) -> bool:
         return False
 
 
+def get_unidades_condominio(condominio_id: str) -> list:
+    """Retorna a lista de unidades validas do condominio."""
+    db = get_db()
+    try:
+        condo = db.condominios.find_one(
+            {"_id": ObjectId(condominio_id)},
+            {"unidades": 1},
+        )
+        return condo.get("unidades", []) if condo else []
+    except Exception:
+        return []
+
+
 def validate_cpf(cpf: str) -> bool:
     """Valida CPF usando o algoritmo oficial (11 digitos, digitos verificadores)."""
     cpf = re.sub(r"\D", "", cpf)
@@ -126,10 +139,13 @@ def validate_cpf(cpf: str) -> bool:
 def create_precadastro(
     nome: str, cpf: str, unidade: str, phone: str,
     email: str = "", condominio_id: str | None = None,
-) -> dict:
-    """Cria pre-cadastro de morador com ativo=false. Retorna o documento criado."""
-    db = get_db()
+) -> dict | None:
+    """Cria pre-cadastro de morador com ativo=false.
+    Retorna o documento criado ou None se CPF ja existe."""
+    from pymongo.errors import DuplicateKeyError
     from datetime import datetime, timezone
+
+    db = get_db()
 
     cpf_clean = re.sub(r"\D", "", cpf)
     phone_clean = _normalize_phone(phone)
@@ -150,12 +166,16 @@ def create_precadastro(
         except Exception:
             doc["condominio"] = condominio_id
 
-    result = db.users.insert_one(doc)
-    doc["_id"] = str(result.inserted_id)
-    if "condominio" in doc and isinstance(doc["condominio"], ObjectId):
-        doc["condominio"] = str(doc["condominio"])
-    logger.info("Pre-cadastro criado: nome=%s unidade=%s phone=%s", nome, unidade, phone_clean)
-    return doc
+    try:
+        result = db.users.insert_one(doc)
+        doc["_id"] = str(result.inserted_id)
+        if "condominio" in doc and isinstance(doc["condominio"], ObjectId):
+            doc["condominio"] = str(doc["condominio"])
+        logger.info("Pre-cadastro criado: nome=%s unidade=%s phone=%s", nome, unidade, phone_clean)
+        return doc
+    except DuplicateKeyError:
+        logger.warning("Pre-cadastro duplicado: cpf=%s ja existe", cpf_clean)
+        return None
 
 
 def find_condominio_by_instance(instance: str) -> dict | None:
