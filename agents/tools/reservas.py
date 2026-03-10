@@ -143,19 +143,22 @@ def consultar_areas_comuns(condominio_id: str) -> str:
 
 
 @tool
-def criar_reserva(condominio_id: str, morador_id: str, area_nome_ou_id: str, data: str, observacoes: str = "", apartamento: str = "") -> str:
+def criar_reserva(condominio_id: str, morador_id: str, area_nome_ou_id: str, data: str, apartamento: str, observacoes: str = "") -> str:
     """Cria uma reserva de área comum para o morador. Use área da tabela areas (nome ou ID).
-    Verifica disponibilidade antes. Use apartamento (unidade) do contexto quando possível.
+    UNIDADE (apartamento) É OBRIGATÓRIA: sempre passe o valor de unidade do contexto [IDs do sistema].
 
     Args:
         condominio_id: ID do condomínio.
         morador_id: ID do morador.
         area_nome_ou_id: Nome da área (ex: salão de festas) ou ID da área.
         data: Data da reserva (formato: YYYY-MM-DD).
+        apartamento: Unidade/apartamento do morador (OBRIGATÓRIO - use sempre o valor 'unidade' do contexto).
         observacoes: Observações adicionais (opcional).
-        apartamento: Unidade/apartamento do morador (opcional, use do contexto).
     """
     db = get_db()
+    unidade = (apartamento or "").strip()
+    if not unidade:
+        return "Erro: a unidade (apartamento) é obrigatória para gravar a reserva. Use o valor 'unidade' do contexto do sistema."
     try:
         area_id = None
         area_nome = area_nome_ou_id.strip()
@@ -185,7 +188,7 @@ def criar_reserva(condominio_id: str, morador_id: str, area_nome_ou_id: str, dat
             "usuario": ObjectId(morador_id),
             "area": area_id,
             "dataEvento": start,
-            "apartamento": apartamento.strip() or "",
+            "apartamento": unidade,
             "coletiva": False,
             "observacoes": observacoes.strip(),
             "status": "pendente",
