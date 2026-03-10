@@ -204,7 +204,7 @@ def route_after_orchestrator(state: CondixState) -> str:
 def should_use_tools(state: CondixState) -> str:
     last = state["messages"][-1]
     if hasattr(last, "tool_calls") and last.tool_calls:
-        return "tools"
+        return "inject_rag"
     return "save_history"
 
 
@@ -212,7 +212,7 @@ def should_loop_tools(state: CondixState) -> str:
     """Apos o post_tools, verifica se o agente quer chamar mais tools."""
     last = state["messages"][-1]
     if hasattr(last, "tool_calls") and last.tool_calls:
-        return "tools"
+        return "inject_rag"
     return "save_history"
 
 
@@ -221,11 +221,24 @@ def should_loop_tools(state: CondixState) -> str:
 _memory = MemorySaver()
 
 
+def inject_rag_collection(state: CondixState) -> dict:
+    """Injeta rag_collection nos tool_calls de consultar_regulamento antes do ToolNode."""
+    rag_col = state.get("session", {}).get("rag_collection", "")
+    if rag_col:
+        last = state["messages"][-1]
+        if hasattr(last, "tool_calls") and last.tool_calls:
+            for tc in last.tool_calls:
+                if tc.get("name") == "consultar_regulamento":
+                    tc["args"]["collection"] = rag_col
+    return state
+
+
 def build_condix_graph():
     graph = StateGraph(CondixState)
 
     graph.add_node("orchestrator", orchestrator_node)
     graph.add_node("specialist", specialist_node)
+    graph.add_node("inject_rag", inject_rag_collection)
     graph.add_node("tools", ToolNode(ALL_TOOLS))
     graph.add_node("post_tools", post_tools_node)
     graph.add_node("save_history", save_history)
@@ -238,14 +251,15 @@ def build_condix_graph():
     })
 
     graph.add_conditional_edges("specialist", should_use_tools, {
-        "tools": "tools",
+        "inject_rag": "inject_rag",
         "save_history": "save_history",
     })
 
+    graph.add_edge("inject_rag", "tools")
     graph.add_edge("tools", "post_tools")
 
     graph.add_conditional_edges("post_tools", should_loop_tools, {
-        "tools": "tools",
+        "inject_rag": "inject_rag",
         "save_history": "save_history",
     })
 

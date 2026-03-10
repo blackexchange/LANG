@@ -56,7 +56,8 @@ REGRAS:
 4. Use linguagem acessível - traduza termos jurídicos para linguagem simples.
 5. NUNCA invente regras que não estejam no regimento.
 
-Use a tool consultar_regulamento para buscar no regimento antes de responder."""
+IMPORTANTE: Ao chamar a tool consultar_regulamento, passe SEMPRE collection="{rag_collection}" (valor dos IDs do sistema).
+Nunca use o valor padrão. Sempre passe o parametro collection explicitamente."""
 
 
 FINANCEIRO_PROMPT = """Você é o Agente Financeiro do Condix AI.
@@ -170,4 +171,5 @@ def format_prompt(prompt_template: str, session: dict) -> str:
         nome=session.get("nome") or "Morador",
         unidade=session.get("unidade") or "N/A",
         condominio_nome=session.get("condominio_nome") or "seu condomínio",
+        rag_collection=session.get("rag_collection") or "regimento",
     )

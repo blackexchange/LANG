@@ -97,7 +97,7 @@ def _set_session(phone: str, data: dict, r: redis_lib.Redis):
     tier = data.get("tier", "novo")
     if tier == "morador":
         ttl = TTL_MORADOR
-    elif tier == "visitante":
+    elif tier in ("visitante", "pendente"):
         ttl = TTL_VISITANTE
     else:
         ttl = TTL_NOVO
@@ -147,6 +147,11 @@ def get_or_create_session(phone: str, r: redis_lib.Redis, tenant: dict | None = 
 
     if user and user.get("ativo") is False:
         logger.info("Sessao: phone=%s tem pre-cadastro pendente (ativo=false)", phone)
+        session = _new_session("pendente", tenant)
+        session["nome"] = user.get("nome") or user.get("name")
+        session["onboarding_stage"] = "pendente_aprovacao"
+        _set_session(phone, session, r)
+        return session
 
     session = _new_session("novo", tenant)
     _set_session(phone, session, r)
@@ -182,6 +187,13 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
 
     stage = session.get("onboarding_stage", "welcome")
     text = message.strip()
+
+    if stage == "pendente_aprovacao" or tier == "pendente":
+        nome = session.get("nome") or "Morador"
+        return (
+            f"Olá, {nome}! Seu pré-cadastro ainda está aguardando aprovação da administração. 🕐\n"
+            "Você será notificado assim que seu acesso for liberado."
+        )
 
     if stage == "welcome":
         session["onboarding_stage"] = "waiting_unit"
