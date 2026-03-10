@@ -10,12 +10,14 @@ from bson import ObjectId
 
 from db.mongo import get_db, query_collection
 
+from agents.tools.shared import consultar_regulamento
+
 logger = logging.getLogger(__name__)
 
 
 @tool
 def consultar_ocorrencias(condominio_id: str, morador_id: str) -> str:
-    """Consulta ocorrências e solicitações do morador.
+    """Consulta ocorrências do morador (criadoPor = morador_id).
 
     Args:
         condominio_id: ID do condomínio.
@@ -28,9 +30,11 @@ def consultar_ocorrencias(condominio_id: str, morador_id: str) -> str:
         query["condominio"] = condominio_id
 
     try:
-        query["autor"] = ObjectId(morador_id)
+        qid = ObjectId(morador_id)
     except Exception:
-        query["autor"] = morador_id
+        qid = morador_id
+    # Suporta schema novo (criadoPor) e antigo (autor)
+    query["$or"] = [{"criadoPor": qid}, {"autor": qid}]
 
     ocorrencias = query_collection("ocorrencias", query, limit=10)
     if not ocorrencias:
@@ -38,38 +42,90 @@ def consultar_ocorrencias(condominio_id: str, morador_id: str) -> str:
 
     lines = []
     for o in ocorrencias:
-        tipo = o.get("tipo", "N/A")
-        desc = o.get("descricao", "")[:80]
-        status = o.get("status", "aberta")
-        data = o.get("createdAt", "N/A")
-        lines.append(f"- [{tipo}] {desc} | Status: {status} | Data: {data}")
+        natureza = o.get("natureza", o.get("tipo", "N/A"))
+        desc = (o.get("descricaoDetalhada") or o.get("descricao", ""))[:80]
+        status = o.get("status", "pendente")
+        data = o.get("dataEvento") or o.get("createdAt", "N/A")
+        lines.append(f"- [{natureza}] {desc} | Status: {status} | Data: {data}")
     return "Ocorrências:\n" + "\n".join(lines)
 
 
 @tool
-def registrar_ocorrencia(condominio_id: str, morador_id: str, tipo: str, descricao: str, localizacao: str = "") -> str:
-    """Registra uma nova ocorrência ou reclamação.
+def registrar_ocorrencia(
+    condominio_id: str,
+    morador_id: str,
+    origem_ocorrencia: str,
+    data_evento: str,
+    hora_aproximada: str,
+    natureza: str,
+    periodicidade: str,
+    classificacao_impacto: str,
+    descricao_detalhada: str,
+    artigo_regimento: str,
+    impacto: str,
+    tentativa_solucao_amigavel: str,
+    testemunhas: str = "",
+    evidencias: str = "[]",
+) -> str:
+    """Registra uma nova ocorrência fundamentada no regimento. Use apenas após o morador informar o artigo do regimento e você ter validado (consultar_regulamento). A unidade (origem_ocorrencia) é obrigatória.
 
     Args:
         condominio_id: ID do condomínio.
-        morador_id: ID do morador.
-        tipo: Tipo da ocorrência (barulho, infiltracao, area_comum, seguranca, outros).
-        descricao: Descrição detalhada do problema.
-        localizacao: Local onde ocorreu (opcional).
+        morador_id: ID do morador que registra (criadoPor).
+        origem_ocorrencia: Unidade do denunciante (ex: bloco/apto). Obrigatório.
+        data_evento: Data do fato (YYYY-MM-DD).
+        hora_aproximada: Hora aproximada (ex: 23:02, 14h).
+        natureza: barulho_excessivo | infiltracao | area_comum | seguranca | outros.
+        periodicidade: evento_isolado | recorrente | continuo.
+        classificacao_impacto: baixo | medio | alto.
+        descricao_detalhada: Relato objetivo do ocorrido.
+        artigo_regimento: Artigo/capítulo do regimento violado (obrigatório).
+        impacto: Descrição do impacto causado.
+        tentativa_solucao_amigavel: Se houve tentativa de solução amigável (descreva ou "não houve").
+        testemunhas: Nomes ou "nenhuma" (opcional).
+        evidencias: JSON array como string, ex: "[]" (opcional).
     """
     db = get_db()
+    if not (artigo_regimento or "").strip():
+        return "Erro: o artigo do regimento é obrigatório. Pergunte ao morador: 'Com base em que artigo do regimento você está reportando esta violação?'"
+    if not (origem_ocorrencia or "").strip():
+        return "Erro: a unidade de origem (origem_ocorrencia) é obrigatória."
     try:
+        try:
+            data_dt = datetime.strptime(data_evento.strip()[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            data_dt = datetime.now(timezone.utc)
+
+        ev_list = []
+        if evidencias and str(evidencias).strip() not in ("", "[]"):
+            try:
+                import json
+                ev_list = json.loads(evidencias) if isinstance(evidencias, str) else list(evidencias)
+            except Exception:
+                pass
+
+        now = datetime.now(timezone.utc)
         doc = {
             "condominio": ObjectId(condominio_id),
-            "autor": ObjectId(morador_id),
-            "tipo": tipo,
-            "descricao": descricao,
-            "localizacao": localizacao,
-            "status": "aberta",
-            "createdAt": datetime.now(timezone.utc),
+            "criadoPor": ObjectId(morador_id),
+            "origemOcorrencia": origem_ocorrencia.strip(),
+            "dataEvento": data_dt,
+            "horaAproximada": (hora_aproximada or "").strip() or "00:00",
+            "natureza": (natureza or "").strip().lower().replace(" ", "_") or "outros",
+            "periodicidade": (periodicidade or "").strip().lower().replace(" ", "_") or "evento_isolado",
+            "classificacaoImpacto": (classificacao_impacto or "").strip().lower() or "baixo",
+            "descricaoDetalhada": (descricao_detalhada or "").strip(),
+            "artigoRegimento": (artigo_regimento or "").strip(),
+            "impacto": (impacto or "").strip(),
+            "tentativaSolucaoAmigavel": (tentativa_solucao_amigavel or "").strip(),
+            "evidencias": ev_list,
+            "testemunhas": (testemunhas or "").strip(),
+            "status": "pendente",
+            "createdAt": now,
+            "updatedAt": now,
         }
         result = db.ocorrencias.insert_one(doc)
-        return f"Ocorrência registrada com sucesso! Protocolo: {result.inserted_id}. Tipo: {tipo}."
+        return f"Ocorrência registrada com sucesso! Protocolo: {result.inserted_id}. Natureza: {doc['natureza']}, Artigo: {doc['artigoRegimento']}."
     except Exception as e:
         logger.error("Erro ao registrar ocorrência: %s", e)
         return f"Erro ao registrar ocorrência: {e}"
@@ -100,4 +156,4 @@ def criar_solicitacao(condominio_id: str, morador_id: str, descricao: str) -> st
         return f"Erro ao criar solicitação: {e}"
 
 
-TOOLS_OCORRENCIAS = [consultar_ocorrencias, registrar_ocorrencia, criar_solicitacao]
+TOOLS_OCORRENCIAS = [consultar_regulamento, consultar_ocorrencias, registrar_ocorrencia, criar_solicitacao]
