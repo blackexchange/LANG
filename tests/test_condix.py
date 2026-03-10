@@ -49,11 +49,14 @@ def assert_contains(text: str, *subs: str, msg: str = ""):
 
 
 def test_onboarding_welcome():
-    """Novo contato deve receber mensagem de boas-vindas e pedir unidade."""
+    """Novo contato deve receber boas-vindas com nome do condomínio e oferta de identificação."""
     clear_session(PHONE_NOVO)
     reply, status = chat(PHONE_NOVO, "oi")
     assert status == 200, f"Status {status}"
-    assert_contains(reply, "unidade", "apartamento", "olá", "assistente", msg="Deve pedir unidade ou cumprimentar")
+    assert_contains(
+        reply, "olá", "bem-vindo", "identificação", "unidade", "apartamento",
+        msg="Deve dar boas-vindas e pedir identificação ou unidade"
+    )
 
 
 def test_onboarding_ask_cpf():

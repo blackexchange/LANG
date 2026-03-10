@@ -29,6 +29,13 @@ TTL_MORADOR = 24 * 60 * 60  # 24 horas
 SESSION_PREFIX = "session:"
 
 ONBOARDING_MESSAGES = {
+    "welcome_condominio": (
+        "Olá, seja bem-vindo ao *{condominio_nome}*! 👋\n\n"
+        "Quer iniciar o processo de identificação agora?"
+    ),
+    "ask_unit": (
+        "Por favor, pode me informar sua *unidade / apartamento*?"
+    ),
     "ask_cpf": (
         "Perfeito! Agora, por segurança, me informe os "
         "últimos 4 dígitos do seu CPF."
@@ -44,8 +51,8 @@ ONBOARDING_MESSAGES = {
         "Você pode tentar novamente a qualquer momento enviando qualquer mensagem."
     ),
     "welcome_back": (
-        "Olá novamente! Você ainda não está vinculado ao sistema.\n"
-        "Vamos tentar de novo? Qual o número da sua unidade?"
+        "Olá novamente! Você ainda não está vinculado ao *{condominio_nome}*.\n\n"
+        "Quer iniciar o processo de identificação agora?"
     ),
     "ask_precadastro": (
         "Não encontrei seu cadastro com esses dados. 😕\n\n"
@@ -78,17 +85,12 @@ ONBOARDING_MESSAGES = {
 
 
 def _get_welcome_text(session: dict, key: str = "welcome") -> str:
-    """Retorna mensagem de boas-vindas (natural, sem se identificar)."""
+    """Retorna mensagem de boas-vindas. Usa nome do condomínio quando disponível."""
+    condominio_nome = (session.get("condominio_nome") or "nosso condomínio").strip()
     if key == "welcome":
-        return (
-            "Olá! 👋 Para te atender, preciso confirmar seus dados.\n"
-            "Qual o número da sua unidade (apartamento)?"
-        )
+        return ONBOARDING_MESSAGES["welcome_condominio"].format(condominio_nome=condominio_nome)
     if key == "welcome_back":
-        return (
-            "Olá novamente! Você ainda não está vinculado ao sistema.\n"
-            "Vamos tentar de novo? Qual o número da sua unidade?"
-        )
+        return ONBOARDING_MESSAGES["welcome_back"].format(condominio_nome=condominio_nome)
     return ""
 
 
@@ -223,11 +225,29 @@ def handle_onboarding(phone: str, message: str, session: dict, r: redis_lib.Redi
         )
 
     if stage == "welcome":
-        session["onboarding_stage"] = "waiting_unit"
+        session["onboarding_stage"] = "welcome_confirm"
         _set_session(phone, session, r)
         if tier == "visitante":
             return _get_welcome_text(session, "welcome_back")
         return _get_welcome_text(session, "welcome")
+
+    if stage == "welcome_confirm":
+        text_lower = text.lower()
+        if any(kw in text_lower for kw in ("sim", "s", "quero", "pode ser", "claro", "ok", "pode", "vamos", "iniciar")):
+            session["onboarding_stage"] = "waiting_unit"
+            _set_session(phone, session, r)
+            return ONBOARDING_MESSAGES["ask_unit"]
+        if any(kw in text_lower for kw in ("não", "nao", "agora não", "depois", "deixa", "deixo")):
+            session["onboarding_stage"] = "welcome"
+            _set_session(phone, session, r)
+            return (
+                "Tudo bem! Quando quiser iniciar a identificação, é só enviar uma mensagem. "
+                "Estarei por aqui para te ajudar. 😊"
+            )
+        session["unidade"] = text
+        session["onboarding_stage"] = "waiting_cpf"
+        _set_session(phone, session, r)
+        return ONBOARDING_MESSAGES["ask_cpf"]
 
     if stage == "waiting_unit":
         condominio_id = session.get("condominio_id")
