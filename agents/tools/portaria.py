@@ -3,7 +3,8 @@ Tools do Agente de Portaria.
 """
 
 import logging
-from datetime import datetime, timezone
+import secrets
+from datetime import datetime, timezone, timedelta
 
 from langchain_core.tools import tool
 from bson import ObjectId
@@ -11,6 +12,25 @@ from bson import ObjectId
 from db.mongo import get_db, query_collection
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_entrada_saida(data_entrada: str, data_saida: str | None):
+    """Retorna (dataEntrada, dataSaida) em datetime UTC. Se data_saida vazia, usa fim do dia de data_entrada."""
+    try:
+        dt_e = datetime.strptime(data_entrada.strip()[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    except (ValueError, AttributeError):
+        dt_e = datetime.now(timezone.utc)
+    if data_saida and str(data_saida).strip():
+        try:
+            dt_s = datetime.strptime(str(data_saida).strip()[:10], "%Y-%m-%d").replace(
+                hour=23, minute=59, second=59, microsecond=999999, tzinfo=timezone.utc
+            )
+        except ValueError:
+            dt_s = dt_e + timedelta(days=1)
+            dt_s = dt_s.replace(hour=23, minute=59, second=59, microsecond=999999)
+    else:
+        dt_s = dt_e.replace(hour=23, minute=59, second=59, microsecond=999999)
+    return dt_e, dt_s
 
 
 @tool
@@ -46,29 +66,50 @@ def consultar_encomendas(condominio_id: str, morador_id: str) -> str:
 
 
 @tool
-def criar_autorizacao(condominio_id: str, morador_id: str, nome_visitante: str, data: str, motivo: str = "") -> str:
-    """Autoriza entrada de visitante ou prestador de serviço.
+def criar_autorizacao(
+    condominio_id: str,
+    morador_id: str,
+    nome: str,
+    data_entrada: str,
+    tipo: str = "convidado",
+    data_saida: str = "",
+    cpf: str = "",
+    observacoes: str = "",
+) -> str:
+    """Cria autorização de entrada no schema do sistema: usuario, condominio, nome, tipo, dataEntrada, dataSaida, observacoes, qrCode, status.
 
     Args:
         condominio_id: ID do condomínio.
-        morador_id: ID do morador que autoriza.
-        nome_visitante: Nome do visitante ou prestador.
-        data: Data da visita (formato: YYYY-MM-DD).
-        motivo: Motivo da visita (opcional).
+        morador_id: ID do morador que autoriza (usuario no documento). Use do contexto.
+        nome: Nome completo do visitante/convidado.
+        data_entrada: Data/hora de entrada (YYYY-MM-DD ou YYYY-MM-DDTHH:MM).
+        tipo: convidado | prestador | outro (default: convidado).
+        data_saida: Data de saída (YYYY-MM-DD). Se vazio, usa fim do dia de data_entrada.
+        cpf: CPF do visitante (opcional).
+        observacoes: Observações ou motivo da visita (opcional).
     """
     db = get_db()
+    if not (nome or "").strip():
+        return "Erro: o nome do visitante é obrigatório."
     try:
+        dt_entrada, dt_saida = _parse_entrada_saida(data_entrada, data_saida)
+        now = datetime.now(timezone.utc)
         doc = {
+            "usuario": ObjectId(morador_id),
             "condominio": ObjectId(condominio_id),
-            "morador": ObjectId(morador_id),
-            "nome_visitante": nome_visitante,
-            "data": data,
-            "motivo": motivo,
+            "nome": (nome or "").strip(),
+            "cpf": (cpf or "").strip(),
+            "tipo": (tipo or "convidado").strip().lower().replace(" ", "_") or "convidado",
+            "dataEntrada": dt_entrada,
+            "dataSaida": dt_saida,
+            "observacoes": (observacoes or "").strip(),
+            "qrCode": secrets.token_hex(16).upper(),
             "status": "ativa",
-            "createdAt": datetime.now(timezone.utc),
+            "createdAt": now,
+            "updatedAt": now,
         }
         result = db.autorizacoes.insert_one(doc)
-        return f"Autorização criada! {nome_visitante} está autorizado para {data}."
+        return f"Autorização criada! {doc['nome']} (tipo: {doc['tipo']}) autorizado de {dt_entrada.strftime('%d/%m/%Y %H:%M')} a {dt_saida.strftime('%d/%m/%Y %H:%M')}. QR: {doc['qrCode']}."
     except Exception as e:
         logger.error("Erro ao criar autorização: %s", e)
         return f"Erro ao criar autorização: {e}"
