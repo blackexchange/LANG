@@ -14,3 +14,4 @@ pgvector
 python-multipart
 pypdf
 pymongo
+qrcode[pil]

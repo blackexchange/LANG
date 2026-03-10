@@ -2,6 +2,7 @@
 routes/chat.py - Endpoints de chat, webhook WhatsApp, session e HITL.
 """
 
+import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Request
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 
 from services.core import (
     get_redis, debounce_check, process_message,
-    process_condix_message, send_whatsapp,
+    process_condix_message, send_whatsapp, send_whatsapp_media,
 )
 from agents.graph_condix import clear_condix_thread
 from services.llm_provider import detect_provider
@@ -114,6 +115,7 @@ async def chat(req: ChatRequest):
 
     # Recarrega sessão do Redis para garantir pending_intent atualizado (confirmação de especialista)
     session = get_or_create_session(req.phone, r, tenant)
+    session["phone"] = req.phone
     result = await process_condix_message(req.phone, req.message, session)
 
     intent = result.get("intent")
@@ -124,6 +126,23 @@ async def chat(req: ChatRequest):
         update_session_pending_intent(req.phone, None, r)
     elif result.get("pending_intent"):
         update_session_pending_intent(req.phone, result["pending_intent"], r)
+
+    # Envio de mídia pendente (ex.: QR code de autorização)
+    key_media = f"pending_media:{req.phone}"
+    payload = r.get(key_media)
+    if payload:
+        try:
+            data = json.loads(payload)
+            send_whatsapp_media(
+                req.phone,
+                media_base64=data.get("base64", ""),
+                caption=data.get("caption", "QR Code"),
+                mimetype=data.get("mimetype", "image/png"),
+                instance=session.get("instance"),
+            )
+        except Exception as ex:
+            logger.warning("Falha ao enviar mídia pendente: %s", ex)
+        r.delete(key_media)
 
     return ChatResponse(
         reply=result["reply"],
@@ -198,8 +217,25 @@ async def webhook_evolution(request: Request):
         send_whatsapp(phone, MSG_AVISO, evo_instance)
         return {"status": "warning", "reason": "palavroes"}
 
+    session["phone"] = phone
     result = await process_condix_message(phone, text, session)
     send_whatsapp(phone, result["reply"], evo_instance)
+
+    key_media = f"pending_media:{phone}"
+    payload = r.get(key_media)
+    if payload:
+        try:
+            data = json.loads(payload)
+            send_whatsapp_media(
+                phone,
+                media_base64=data.get("base64", ""),
+                caption=data.get("caption", "QR Code"),
+                mimetype=data.get("mimetype", "image/png"),
+                instance=evo_instance,
+            )
+        except Exception as ex:
+            logger.warning("Falha ao enviar mídia pendente: %s", ex)
+        r.delete(key_media)
 
     intent = result.get("intent", "geral")
     new_intent = intent if intent in STICKY_INTENTS else None

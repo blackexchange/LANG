@@ -2,6 +2,8 @@
 Tools do Agente de Portaria.
 """
 
+import base64
+import json
 import logging
 import secrets
 from datetime import datetime, timezone, timedelta
@@ -11,7 +13,12 @@ from bson import ObjectId
 
 from db.mongo import get_db, query_collection
 
+from agents.tools.shared import gerar_qrcode_png
+
 logger = logging.getLogger(__name__)
+
+PENDING_MEDIA_TTL = 300
+PENDING_MEDIA_PREFIX = "pending_media:"
 
 
 def _parse_entrada_saida(data_entrada: str, data_saida: str | None):
@@ -75,8 +82,10 @@ def criar_autorizacao(
     data_saida: str = "",
     cpf: str = "",
     observacoes: str = "",
+    phone: str = "",
 ) -> str:
     """Cria autorização de entrada no schema do sistema: usuario, condominio, nome, tipo, dataEntrada, dataSaida, observacoes, qrCode, status.
+    Se phone for informado (do contexto), gera o QR code em PNG e agenda envio da imagem ao usuário via WhatsApp.
 
     Args:
         condominio_id: ID do condomínio.
@@ -87,6 +96,7 @@ def criar_autorizacao(
         data_saida: Data de saída (YYYY-MM-DD). Se vazio, usa fim do dia de data_entrada.
         cpf: CPF do visitante (opcional).
         observacoes: Observações ou motivo da visita (opcional).
+        phone: Telefone do morador (do contexto) para envio do QR code por WhatsApp. Se vazio, não envia imagem.
     """
     db = get_db()
     if not (nome or "").strip():
@@ -109,7 +119,25 @@ def criar_autorizacao(
             "updatedAt": now,
         }
         result = db.autorizacoes.insert_one(doc)
-        return f"Autorização criada! {doc['nome']} (tipo: {doc['tipo']}) autorizado de {dt_entrada.strftime('%d/%m/%Y %H:%M')} a {dt_saida.strftime('%d/%m/%Y %H:%M')}. QR: {doc['qrCode']}."
+        qr_hash = doc["qrCode"]
+        msg = f"Autorização criada! {doc['nome']} (tipo: {doc['tipo']}) autorizado de {dt_entrada.strftime('%d/%m/%Y %H:%M')} a {dt_saida.strftime('%d/%m/%Y %H:%M')}. Código QR: {qr_hash}."
+        if (phone or "").strip():
+            try:
+                from services.core import get_redis
+                img_bytes = gerar_qrcode_png(qr_hash)
+                b64 = base64.b64encode(img_bytes).decode("utf-8")
+                r = get_redis()
+                key = f"{PENDING_MEDIA_PREFIX}{phone.strip()}"
+                payload = json.dumps({
+                    "base64": b64,
+                    "caption": f"Autorização: {doc['nome']} — Use este QR na portaria. Código: {qr_hash}",
+                    "mimetype": "image/png",
+                })
+                r.setex(key, PENDING_MEDIA_TTL, payload)
+                msg += " O QR code será enviado em seguida."
+            except Exception as ex:
+                logger.warning("QR code não enviado (pendente): %s", ex)
+        return msg
     except Exception as e:
         logger.error("Erro ao criar autorização: %s", e)
         return f"Erro ao criar autorização: {e}"

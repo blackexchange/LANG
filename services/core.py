@@ -125,3 +125,37 @@ def send_whatsapp(phone: str, text: str, instance: str | None = None):
         logger.info("Mensagem enviada para %s via %s", phone, evo_instance)
     except Exception as e:
         logger.error("Erro ao enviar via Evolution: %s", e)
+
+
+def send_whatsapp_media(
+    phone: str,
+    media_base64: str,
+    caption: str,
+    mimetype: str = "image/png",
+    filename: str = "image.png",
+    instance: str | None = None,
+):
+    """Envia mídia (ex.: imagem QR code) via Evolution API sendMedia. media_base64: string em base64."""
+    evo_url = os.getenv("EVOLUTION_API_URL", "").rstrip("/")
+    evo_instance = instance or os.getenv("EVOLUTION_INSTANCE", "default")
+    evo_api_key = os.getenv("EVOLUTION_API_KEY", "")
+    if not evo_url:
+        return
+    import requests
+    try:
+        requests.post(
+            f"{evo_url}/message/sendMedia/{evo_instance}",
+            json={
+                "number": phone,
+                "mediatype": "Image",
+                "mimetype": mimetype,
+                "caption": caption or "QR Code",
+                "media": media_base64,
+                "fileName": filename,
+            },
+            headers={"apikey": evo_api_key} if evo_api_key else {},
+            timeout=15,
+        )
+        logger.info("Mídia enviada para %s via %s", phone, evo_instance)
+    except Exception as e:
+        logger.error("Erro ao enviar mídia via Evolution: %s", e)

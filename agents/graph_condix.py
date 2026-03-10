@@ -351,6 +351,8 @@ def _build_session_context(session: dict) -> str:
     data_iso = now.strftime("%Y-%m-%d")  # para reservas
 
     parts = [f"data_hora_atual: {data_hora} (data para reservas: {data_iso})"]
+    if session.get("phone"):
+        parts.append(f"phone: {session['phone']}")
     if session.get("user_id"):
         parts.append(f"morador_id: {session['user_id']}")
     if session.get("condominio_id"):
